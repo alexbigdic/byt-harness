@@ -226,4 +226,6 @@ PLAN.md
   导入，普通 CLI 启动不再加载它们。
 - [x] M13.14 大输出落盘 —— 2026-12-11：超过 40k 字符的工具结果写入会话
   `artifacts/`，上下文只保留前 4k 预览和文件名；新增只读 `read_tool_output`
-  （行 offset/limit，路径 jail），新增 1 个测试（共 144 个）。
+  （行 offset/limit，路径 jail），新增 1 个测试（共 144 个）。复跑 26 个评测
+  26/26，496,281 tokens / 344.6s；`large-log-triage` 从 9 turns/53k 降到
+  6 turns/21k。
