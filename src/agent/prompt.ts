@@ -17,6 +17,11 @@ export function buildSystemPrompt(options: {
     "- Do not claim to have run or changed something you did not.",
     "- When the task is done, reply with a short summary of what changed and how you verified it.",
     "- If a tool is denied or fails, adapt instead of repeating the same request.",
+    ...(options.mode === "plan"
+      ? ["- Plan mode is active: inspect and propose changes, but do not write files or run commands."]
+      : options.mode === "read-only"
+        ? ["- Read-only mode is active: inspect and explain, but do not modify anything."]
+        : []),
     "",
     `Current date: ${new Date().toISOString().slice(0, 10)}`,
   ].join("\n");

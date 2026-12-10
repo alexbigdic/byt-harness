@@ -128,6 +128,21 @@ test("parses session, context, and replay options", () => {
   assert.deepEqual(replay, { kind: "replay", file: "trace.jsonl" });
 });
 
+test("parses plan and json modes", () => {
+  const plan = parseArgs(["--plan", "hi"]);
+  assert.equal(plan.kind, "run");
+  if (plan.kind === "run") {
+    assert.equal(plan.permissionMode, "plan");
+    assert.equal(plan.json, false);
+  }
+  const json = parseArgs(["--json", "hi"]);
+  assert.equal(json.kind, "run");
+  if (json.kind === "run") assert.equal(json.json, true);
+  assert.equal(parseArgs(["--plan", "--yolo", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--plan", "--read-only", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--json", "--replay", "trace.jsonl"]).kind, "error");
+});
+
 test("rejects conflicting session and replay flags", () => {
   assert.equal(parseArgs(["--resume", "a", "--continue", "hi"]).kind, "error");
   assert.equal(parseArgs(["--replay", "t.jsonl", "prompt"]).kind, "error");

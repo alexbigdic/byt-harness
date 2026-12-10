@@ -205,6 +205,15 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
       }
 
       yield { type: "tool_start", id: call.id, name, input };
+      let summary = previewInput(input);
+      if (tool.preview) {
+        try {
+          const preview = await tool.preview(input, options.workspace);
+          if (preview) summary = preview;
+        } catch {
+          // Preview is best-effort; permission can still proceed with JSON input.
+        }
+      }
       let decision: PermissionDecision;
       try {
         decision = await options.gate.check({
@@ -212,7 +221,7 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
           readOnly: tool.readOnly,
           key: tool.permissionKey(input),
           input,
-          summary: previewInput(input),
+          summary,
         });
       } catch (error) {
         const normalized = toError(error);

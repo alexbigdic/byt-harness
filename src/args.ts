@@ -16,6 +16,7 @@ Options:
       --temperature <n>    Sampling temperature, 0-2
   -C, --workspace <dir>    Workspace root (default: current directory)
       --read-only          Deny tools that modify files or run commands
+      --plan               Read-only planning mode: no writes or commands
       --yolo               Allow every tool without asking
       --allow <pattern>    Auto-allow a tool/permission key (repeatable)
       --max-turns <n>      Maximum model turns (default 50)
@@ -25,6 +26,7 @@ Options:
       --resume <id>        Resume a specific session
       --no-session         Do not persist this run
       --replay <file>      Replay a JSONL trace without calling a model
+      --json               Machine-readable JSON result (implies print mode)
   -p, --print              Print mode (no interactive chrome, no prompts)
   -h, --help               Show this help
   -v, --version            Show version
@@ -52,6 +54,7 @@ export interface RunArgs {
   resume?: string;
   noSession: boolean;
   contextWindow?: number;
+  json: boolean;
 }
 
 export type ParsedArgs =
@@ -75,6 +78,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let noSession = false;
   let contextWindow: number | undefined;
   let replay: string | undefined;
+  let json = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -164,14 +168,20 @@ export function parseArgs(argv: string[]): ParsedArgs {
         break;
       }
       case "--read-only":
-        if (permissionMode === "yolo") {
-          return { kind: "error", message: "--read-only and --yolo cannot be combined" };
+        if (permissionMode === "yolo" || permissionMode === "plan") {
+          return { kind: "error", message: "--read-only cannot be combined with --yolo or --plan" };
         }
         permissionMode = "read-only";
         break;
+      case "--plan":
+        if (permissionMode !== undefined && permissionMode !== "plan") {
+          return { kind: "error", message: "--plan cannot be combined with --read-only or --yolo" };
+        }
+        permissionMode = "plan";
+        break;
       case "--yolo":
-        if (permissionMode === "read-only") {
-          return { kind: "error", message: "--read-only and --yolo cannot be combined" };
+        if (permissionMode === "read-only" || permissionMode === "plan") {
+          return { kind: "error", message: "--yolo cannot be combined with --read-only or --plan" };
         }
         permissionMode = "yolo";
         break;
@@ -229,6 +239,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
         replay = value;
         break;
       }
+      case "--json":
+        json = true;
+        break;
       default:
         return { kind: "error", message: `Unknown option: ${flag}` };
     }
@@ -244,6 +257,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     if (positionals.length > 0 || resume !== undefined || continueSession) {
       return { kind: "error", message: "--replay cannot be combined with a prompt, --resume, or --continue" };
     }
+    if (json) return { kind: "error", message: "--json cannot be combined with --replay" };
     return { kind: "replay", file: replay };
   }
 
@@ -261,5 +275,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     resume,
     noSession,
     contextWindow,
+    json,
   };
 }

@@ -131,3 +131,41 @@ test("workspace rejects symlink escapes", async () => {
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test("write_file preview shows a line diff", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "one\ntwo\nthree\n", "utf8");
+    const workspace = new Workspace(temp.root);
+    const preview = await writeFileTool.preview?.({ path: "a.txt", content: "one\nTWO\nthree\n" }, workspace);
+    assert.ok(preview);
+    assert.match(preview, /^-two$/m);
+    assert.match(preview, /^\+TWO$/m);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("edit_file preview reports the changed line and match count", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "const a = 1;\n", "utf8");
+    const workspace = new Workspace(temp.root);
+    const preview = await editFileTool.preview?.(
+      { path: "a.txt", old_string: "a = 1", new_string: "a = 2" },
+      workspace,
+    );
+    assert.ok(preview);
+    assert.match(preview, /1 match/);
+    assert.match(preview, /-const a = 1;/);
+    assert.match(preview, /\+const a = 2;/);
+
+    const missing = await editFileTool.preview?.(
+      { path: "a.txt", old_string: "nope", new_string: "x" },
+      workspace,
+    );
+    assert.match(missing ?? "", /not found/);
+  } finally {
+    await temp.cleanup();
+  }
+});

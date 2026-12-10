@@ -488,3 +488,112 @@ test("--continue resumes the latest session for the workspace", async () => {
     await temp.cleanup();
   }
 });
+
+test("--plan denies writes and leaves the workspace unchanged", async () => {
+  const temp = await createTempWorkspace();
+  let turn = 0;
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      turn += 1;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (turn === 1) {
+        sse(res, {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_plan",
+                    type: "function",
+                    function: {
+                      name: "write_file",
+                      arguments: JSON.stringify({ path: "blocked.txt", content: "x" }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        });
+        sse(res, { choices: [{ delta: {}, finish_reason: "tool_calls" }] });
+      } else {
+        sse(res, { choices: [{ delta: { content: "plan complete" }, finish_reason: null }] });
+        sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const result = await runCli(
+      [
+        "--base-url",
+        `http://127.0.0.1:${port}/v1`,
+        "--api-key",
+        "test-key",
+        "--plan",
+        "-p",
+        "-C",
+        temp.root,
+        "plan only",
+      ],
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /plan complete/);
+    assert.match(result.stderr, /plan mode/);
+    await assert.rejects(() => access(join(temp.root, "blocked.txt")));
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});
+
+test("--json emits one machine-readable result", async () => {
+  const temp = await createTempWorkspace();
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      sse(res, { choices: [{ delta: { content: "json answer" }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const result = await runCli(
+      [
+        "--base-url",
+        `http://127.0.0.1:${port}/v1`,
+        "--api-key",
+        "test-key",
+        "--json",
+        "-p",
+        "-C",
+        temp.root,
+        "hi",
+      ],
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const payload = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
+    assert.equal(payload.ok, true);
+    assert.equal(payload.text, "json answer");
+    assert.equal(typeof payload.session, "string");
+    assert.equal(payload.error, null);
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});

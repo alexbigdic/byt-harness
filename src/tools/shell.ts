@@ -26,6 +26,8 @@ export const runCommandTool = defineTool({
   parameters: shellSchema,
   permissionKey: (input) => `run_command:${input.command}`,
   async execute(input, ctx) {
+    const denied = commandDeniedReason(input.command);
+    if (denied) throw new ToolError(`Command blocked by denylist: ${denied}`);
     const cwd = ctx.workspace.resolve(input.cwd ?? ".");
     const info = await stat(cwd);
     if (!info.isDirectory()) throw new ToolError(`Not a directory: ${input.cwd ?? "."}`);
@@ -143,4 +145,29 @@ function abortError(): Error {
   const error = new Error("Command aborted");
   error.name = "AbortError";
   return error;
+}
+
+const DENYLIST: Array<[RegExp, string]> = [
+  [/\b(?:sudo|doas|su)\b/i, "privilege escalation is not allowed"],
+  [/\b(?:mkfs(?:\.\w+)?|fdisk|parted|wipefs|mkswap)\b/i, "disk formatting is not allowed"],
+  [/\bdd\b[^;&|]*\bof=\s*\/dev\//i, "raw device writes are not allowed"],
+  [/>\s*\/dev\/(?:sd|hd|nvme|disk)/i, "raw device writes are not allowed"],
+  [/\b(?:shutdown|reboot|poweroff|halt)\b/i, "system power control is not allowed"],
+  [/\bchmod\s+(?:-R\s+)?(?:777|a\+rwx)\s+\/(?:\s|$)/i, "world-writable root is not allowed"],
+  [/\b(?:curl|wget)\b[^|;&]*\|\s*(?:sudo\s+)?(?:ba|z|k|da)?sh\b/i, "piping a download to a shell is not allowed"],
+  [/\b(?:ba|z|k|da)?sh\b[^;&|]*\$\(\s*(?:curl|wget)\b/i, "evaluating a downloaded script is not allowed"],
+  [/:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, "fork bomb is not allowed"],
+  [
+    /\brm\b(?=[^;&|]*\s-{1,2}(?:[a-z-]*r[a-z-]*|recursive))(?=[^;&|]*\s-{1,2}(?:[a-z-]*f[a-z-]*|force))[^;&|]*\s(?:\/(?:\*)?|~(?:\/|\s|$)|\$HOME(?:\/|\s|$)|\.\.(?:\/|\s|$))/i,
+    "recursive delete outside the workspace is not allowed",
+  ],
+];
+
+/** Returns a human-readable reason when a command is on the local denylist. */
+export function commandDeniedReason(command: string): string | undefined {
+  const normalized = command.replace(/\s+/g, " ").trim();
+  for (const [pattern, reason] of DENYLIST) {
+    if (pattern.test(normalized)) return reason;
+  }
+  return undefined;
 }

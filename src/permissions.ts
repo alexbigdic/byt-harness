@@ -1,4 +1,4 @@
-export type PermissionMode = "read-only" | "ask" | "allowlist" | "yolo";
+export type PermissionMode = "read-only" | "plan" | "ask" | "allowlist" | "yolo";
 
 export type Approval = "allow" | "always" | "deny";
 
@@ -44,6 +44,16 @@ export class PermissionGate {
     }
     if (this.mode === "yolo") {
       return { allowed: true, reason: "yolo mode", source: "mode" };
+    }
+    if (this.mode === "plan") {
+      if (request.readOnly) {
+        return { allowed: true, reason: "plan mode: read-only tool", source: "mode" };
+      }
+      return {
+        allowed: false,
+        reason: "plan mode: writes and commands are disabled",
+        source: "mode",
+      };
     }
     if (this.mode === "read-only") {
       return {

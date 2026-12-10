@@ -13,7 +13,7 @@ import {
 } from "./config.js";
 import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
 import { OpenAIProvider } from "./providers/openai.js";
-import type { ChatMessage } from "./providers/types.js";
+import type { ChatMessage, Usage } from "./providers/types.js";
 import { repairHistory } from "./session/history.js";
 import { replayTrace } from "./session/replay.js";
 import { SessionNotFoundError, SessionStore } from "./session/store.js";
@@ -112,7 +112,8 @@ async function main(argv: string[]): Promise<number> {
 
   const activeSession =
     sessionStore && sessionId ? { store: sessionStore, id: sessionId } : undefined;
-  const interactive = !parsed.print && process.stdin.isTTY === true;
+  const jsonMode = parsed.json;
+  const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
   const controller = new AbortController();
@@ -150,6 +151,10 @@ async function main(argv: string[]): Promise<number> {
   let wroteText = false;
   let endsWithNewline = true;
   let code = 0;
+  let jsonText = "";
+  let jsonUsage: Usage | null = null;
+  let jsonTurns = 0;
+  let jsonError: string | null = null;
   try {
     for await (const event of runAgent({
       provider,
@@ -174,9 +179,12 @@ async function main(argv: string[]): Promise<number> {
     })) {
       switch (event.type) {
         case "text_delta":
-          process.stdout.write(event.text);
-          wroteText = true;
-          endsWithNewline = event.text.endsWith("\n");
+          jsonText += event.text;
+          if (!jsonMode) {
+            process.stdout.write(event.text);
+            wroteText = true;
+            endsWithNewline = event.text.endsWith("\n");
+          }
           break;
         case "tool_start":
           if (interactive) {
@@ -196,6 +204,7 @@ async function main(argv: string[]): Promise<number> {
           }
           break;
         case "usage":
+          jsonUsage = event.usage;
           if (interactive) {
             process.stderr.write(
               `tokens: ${event.usage.promptTokens} in / ${event.usage.completionTokens} out\n`,
@@ -203,6 +212,7 @@ async function main(argv: string[]): Promise<number> {
           }
           break;
         case "error":
+          jsonError = event.error.message;
           if (event.error.name === "AbortError") {
             process.stderr.write("byt: aborted\n");
             code = 130;
@@ -215,6 +225,7 @@ async function main(argv: string[]): Promise<number> {
         case "done":
           break;
         case "turn":
+          jsonTurns += 1;
           break;
         case "context_compact":
           if (interactive) {
@@ -227,6 +238,7 @@ async function main(argv: string[]): Promise<number> {
       if (event.type === "error" || event.type === "done") break;
     }
   } catch (error) {
+    jsonError = messageOf(error);
     process.stderr.write(`byt: ${messageOf(error)}\n`);
     code = 1;
   } finally {
@@ -239,7 +251,20 @@ async function main(argv: string[]): Promise<number> {
         process.stderr.write(`byt: could not update session: ${messageOf(error)}\n`);
       }
     }
-    if (wroteText && !endsWithNewline) process.stdout.write("\n");
+    if (jsonMode) {
+      process.stdout.write(
+        `${JSON.stringify({
+          ok: code === 0,
+          text: jsonText,
+          session: sessionId ?? null,
+          turns: jsonTurns,
+          usage: jsonUsage,
+          error: jsonError,
+        })}\n`,
+      );
+    } else if (wroteText && !endsWithNewline) {
+      process.stdout.write("\n");
+    }
   }
   return code;
 }

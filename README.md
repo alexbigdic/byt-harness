@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M2 上下文与会话已完成** —— 在 M1 之上增加了 token 预算、规则化自动压缩、会话持久化/resume 与 trace replay。
+当前进度：**M3 安全与交互已完成** —— 在 M2 之上增加了路径越界测试、命令 denylist、写操作 diff 预览、plan 模式与非交互 `--json` 输出。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 76 个测试
+pnpm test        # 85 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -42,15 +42,21 @@ echo "say hi" | pnpm byt
 
 ```bash
 pnpm byt --read-only "分析这个仓库"           # 禁止写文件/跑命令
+pnpm byt --plan "先给改造方案，不要动文件"      # 只读规划模式（零写入）
 pnpm byt --yolo "修好测试"                    # 全部放行（谨慎）
+pnpm byt --json -p "总结这次改动"              # CI：单行 JSON 结果
 pnpm byt --allow "run_command:pnpm test" "跑测试"  # 精确放行
 pnpm byt -p "总结 README"                     # 非交互：危险操作会被拒绝
 ```
 
 `--print`（`-p`）下不会弹出审批；未在 `--allow` 中的写操作会被拒绝并作为工具错误返回给模型。
-`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
+`--plan` 只允许只读工具；写文件和命令会以 `plan mode` 原因拒绝。写工具审批时会显示行级 diff。
+`run_command` 带有保守 denylist（提权、磁盘格式化、下载后直接执行、递归删除绝对路径等）。
+`--json` 输出 `{"ok":true,"text":"...","session":"...","turns":2,"usage":{...},"error":null}`，
+适合 CI；它隐含非交互模式。`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
 
-> 这不是安全沙箱：`run_command` 以当前用户权限执行。工作区 jail 只约束工具路径。
+> 这不是安全沙箱：`run_command` 以当前用户权限执行。工作区 jail 只约束工具路径，
+> denylist 只是降低误操作风险，不能替代 OS 级隔离。
 
 ## 配置
 

@@ -26,6 +26,8 @@ export interface Tool {
   execute(input: unknown, ctx: ToolContext): Promise<string>;
   /** Key used for allowlist matching when a tool needs approval. */
   permissionKey(input: unknown): string;
+  /** Optional approval preview, e.g. a diff for file writes. */
+  preview?(input: unknown, workspace: Workspace): Promise<string | undefined> | string | undefined;
 }
 
 export type ToolInput = z.infer<z.ZodType>;
@@ -47,6 +49,7 @@ export function defineTool<S extends z.ZodType>(spec: {
   parameters: S;
   execute(input: z.infer<S>, ctx: ToolContext): Promise<string>;
   permissionKey?(input: z.infer<S>): string;
+  preview?(input: z.infer<S>, workspace: Workspace): Promise<string | undefined> | string | undefined;
 }): Tool {
   return {
     name: spec.name,
@@ -61,6 +64,12 @@ export function defineTool<S extends z.ZodType>(spec: {
       const parsed = spec.parameters.safeParse(input);
       if (!parsed.success) return spec.name;
       return spec.permissionKey ? spec.permissionKey(parsed.data) : spec.name;
+    },
+    preview(input, workspace) {
+      if (!spec.preview) return undefined;
+      const parsed = spec.parameters.safeParse(input);
+      if (!parsed.success) return undefined;
+      return spec.preview(parsed.data, workspace);
     },
   };
 }

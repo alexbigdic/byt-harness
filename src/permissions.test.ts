@@ -79,3 +79,15 @@ test("yolo allows every tool", async () => {
   const decision = await gate.check(request({ readOnly: false }));
   assert.equal(decision.allowed, true);
 });
+
+test("plan mode allows reads but blocks writes and commands", async () => {
+  const gate = new PermissionGate({ mode: "plan" });
+  const read = await gate.check(request({ tool: "read_file", readOnly: true }));
+  assert.equal(read.allowed, true);
+  const write = await gate.check(request());
+  assert.equal(write.allowed, false);
+  assert.equal(write.source, "mode");
+  assert.match(write.reason, /plan mode/);
+  const command = await gate.check(request({ tool: "run_command", key: "run_command:ls" }));
+  assert.equal(command.allowed, false);
+});

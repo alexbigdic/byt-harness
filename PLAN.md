@@ -45,10 +45,10 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 
 ### 3.3 权限模型
 
-- 模式：`read-only` / `ask`（默认）/ `allowlist` / `yolo`。
+- 模式：`read-only` / `plan` / `ask`（默认）/ `allowlist` / `yolo`。
 - 路径必须落在 workspace root 内（realpath 校验，防 symlink 逃逸）。
 - 命令默认逐次审批；denylist 拦 `rm -rf /`、`curl | sh` 等；审批结果写入 trace。
-- `plan` 模式：只允许只读工具，不落盘。
+- `plan` 模式：只允许只读工具，不写入文件或执行命令。
 
 ### 3.4 上下文
 
@@ -82,7 +82,7 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 
 ### M3 安全与交互（2 天）
 
-- 路径 jail、命令 denylist、diff 预览、plan 模式、`--print/--json`。
+- 路径 jail（含 symlink 解析）与越界测试、命令 denylist、写操作 diff 预览、plan 模式、`--print/--json`。
 - **验收**：越界路径与危险命令被拦截并说明原因；plan 模式零写入；CI 非交互可跑。
 
 ### M4 扩展与评测（3–5 天）
@@ -134,6 +134,8 @@ PLAN.md
   流式工具调用组装、并行只读执行、JSONL trace、55 个测试（含 CLI + SSE 端到端）
 - [x] M2 上下文与会话 —— 2026-12-10：128k 默认预算、规则化压缩（200k 压力测试）、
   会话目录与 resume/`--continue`、被 kill 后 transcript 修复、trace 默认落会话目录、
-  `--replay`；76 个测试（含 kill 后 resume 端到端）
-- [ ] M3 安全与交互
+  `--replay`。
+- [x] M3 安全与交互 —— 2026-12-10：realpath/symlink jail 测试、命令 denylist、
+  write/edit 审批 diff、plan 零写入、`--json` 单行结果；85 个测试
+- [ ] M4 扩展与评测
 - [ ] M4 扩展与评测

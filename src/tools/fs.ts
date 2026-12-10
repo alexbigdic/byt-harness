@@ -64,6 +64,11 @@ export const writeFileTool = defineTool({
   readOnly: false,
   parameters: writeSchema,
   permissionKey: (input) => `write_file:${input.path}`,
+  async preview(input, workspace) {
+    const abs = workspace.resolve(input.path);
+    const current = await readTextOrEmpty(abs);
+    return `write_file ${input.path}\n${previewDiff(current, input.content, input.path)}`;
+  },
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
     const info = await stat(abs).catch(() => null);
@@ -89,6 +94,21 @@ export const editFileTool = defineTool({
   readOnly: false,
   parameters: editSchema,
   permissionKey: (input) => `edit_file:${input.path}`,
+  async preview(input, workspace) {
+    const abs = workspace.resolve(input.path);
+    const current = await readTextOrEmpty(abs);
+    const occurrences = countOccurrences(current, input.old_string);
+    if (occurrences === 0) {
+      return `edit_file ${input.path}\nold_string not found in the current file.`;
+    }
+    if (occurrences > 1 && !input.replace_all) {
+      return `edit_file ${input.path}\nold_string occurs ${occurrences} times; set replace_all to true or provide a more specific string.`;
+    }
+    const updated = input.replace_all
+      ? current.split(input.old_string).join(input.new_string)
+      : current.replace(input.old_string, input.new_string);
+    return `edit_file ${input.path} (${occurrences} match${occurrences === 1 ? "" : "es"})\n${previewDiff(current, updated, input.path)}`;
+  },
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
     const info = await stat(abs);
@@ -174,4 +194,48 @@ function countOccurrences(haystack: string, needle: string): number {
 function capOutput(text: string): string {
   if (Buffer.byteLength(text) <= MAX_OUTPUT_BYTES) return text;
   return `${text.slice(0, MAX_OUTPUT_BYTES)}\n[output truncated at ${MAX_OUTPUT_BYTES} bytes]`;
+}
+
+async function readTextOrEmpty(path: string): Promise<string> {
+  try {
+    const info = await stat(path);
+    if (!info.isFile() || info.size > MAX_READ_BYTES) return "";
+    return await readFile(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function previewDiff(oldText: string, newText: string, path: string): string {
+  const oldLines = oldText.split("\n");
+  const newLines = newText.split("\n");
+  if (oldText === "") {
+    const added = newLines.slice(0, 40).map((line) => `+${line}`);
+    return [`--- ${path} (new file)`, "+++ " + path, ...added, ...(newLines.length > 40 ? ["[diff truncated]"] : [])].join("\n");
+  }
+
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) {
+    start += 1;
+  }
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd -= 1;
+    newEnd -= 1;
+  }
+  if (oldEnd === start && newEnd === start) return "no changes";
+
+  const lines = [`--- ${path} (current)`, `+++ ${path} (proposed)`];
+  const before = oldLines.slice(Math.max(0, start - 3), start);
+  for (const line of before) lines.push(` ${line}`);
+  for (const line of oldLines.slice(start, oldEnd)) lines.push(`-${line}`);
+  for (const line of newLines.slice(start, newEnd)) lines.push(`+${line}`);
+  const after = oldLines.slice(oldEnd, oldEnd + 3);
+  for (const line of after) lines.push(` ${line}`);
+  if (lines.length > 60) {
+    lines.length = 60;
+    lines.push("[diff truncated]");
+  }
+  return lines.join("\n");
 }
