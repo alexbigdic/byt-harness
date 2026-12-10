@@ -143,6 +143,7 @@ test("surfaces HTTP errors as error events", async () => {
     assert.ok(event.error instanceof ProviderHttpError);
     assert.equal((event.error as ProviderHttpError).status, 401);
     assert.match(event.error.message, /bad key/);
+    assert.equal(server.requests.length, 1);
   } finally {
     await server.close();
   }
@@ -196,4 +197,86 @@ test("adds the OpenCode Go session header only for the Go endpoint", () => {
   assert.equal(openCodeSessionHeaders("https://opencode.ai/zen/v1", "session-1"), undefined);
   assert.equal(openCodeSessionHeaders("https://api.openai.com/v1", "session-1"), undefined);
   assert.equal(openCodeSessionHeaders("not a url", "session-1"), undefined);
+});
+
+test("retries transient 429 responses and honors Retry-After", async () => {
+  const server = await startMockServer((_request, response, index) => {
+    if (index === 0) {
+      response.writeHead(429, { "retry-after": "0", "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "slow down" } }));
+      return;
+    }
+    sse(response, [JSON.stringify({ choices: [{ delta: { content: "recovered" } }] })]);
+  });
+  const sleeps: number[] = [];
+
+  try {
+    const provider = new OpenAIProvider({
+      baseUrl: server.url,
+      maxRetries: 2,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    const events = await collect(provider);
+    assert.deepEqual(
+      events.filter((event) => event.type === "text_delta"),
+      [{ type: "text_delta", text: "recovered" }],
+    );
+    assert.equal(server.requests.length, 2);
+    assert.deepEqual(sleeps, [0]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("gives up after maxRetries for repeated 5xx responses", async () => {
+  const server = await startMockServer((_request, response) => {
+    response.writeHead(503, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "unavailable" } }));
+  });
+  const sleeps: number[] = [];
+
+  try {
+    const provider = new OpenAIProvider({
+      baseUrl: server.url,
+      maxRetries: 2,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    const events = await collect(provider);
+    const error = events.find((event) => event.type === "error");
+    assert.ok(error && error.type === "error");
+    if (!error || error.type !== "error") return;
+    assert.ok(error.error instanceof ProviderHttpError);
+    assert.equal((error.error as ProviderHttpError).status, 503);
+    assert.equal(server.requests.length, 3);
+    assert.deepEqual(sleeps, [500, 1000]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("retries a network failure before any stream output", async () => {
+  let calls = 0;
+  const provider = new OpenAIProvider({
+    baseUrl: "http://example.test/v1",
+    maxRetries: 1,
+    sleep: async () => {},
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("fetch failed");
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  const events = await collect(provider);
+  assert.deepEqual(
+    events.filter((event) => event.type === "text_delta"),
+    [{ type: "text_delta", text: "ok" }],
+  );
+  assert.equal(calls, 2);
 });

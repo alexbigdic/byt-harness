@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M11.1 TUI 可用性增强已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.1 Provider 可靠性加固已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 118 个测试
+pnpm test        # 121 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -44,6 +44,9 @@ for await (const event of harness.stream("检查项目结构")) {
 
 `Harness` 可以注入自定义 `Provider`、`ToolRegistry`、`PermissionGate`、`SessionStore`
 和 `TraceSink`；传入 `sessionId` 时会从会话存储恢复历史并持久化新消息。
+
+Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 次，尊重 `Retry-After`）；
+一旦已经输出流式内容，不会自动重放，避免重复文本或重复工具调用。
 
 ## HTTP API 与 Web UI
 

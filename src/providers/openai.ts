@@ -13,6 +13,14 @@ export interface OpenAIProviderOptions {
   extraHeaders?: Record<string, string>;
   /** Ask the server to include token usage in the final stream chunk. */
   includeUsage?: boolean;
+  /** Retries for transient HTTP or network failures (default: 2). */
+  maxRetries?: number;
+  /** Base delay for exponential backoff in milliseconds (default: 500). */
+  retryBaseMs?: number;
+  /** Maximum delay between retries in milliseconds (default: 30_000). */
+  maxRetryDelayMs?: number;
+  /** Test seam for retry delays. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -54,6 +62,10 @@ export class OpenAIProvider implements Provider {
   private readonly fetchImpl: typeof fetch;
   private readonly extraHeaders: Record<string, string>;
   private readonly includeUsage: boolean;
+  private readonly maxRetries: number;
+  private readonly retryBaseMs: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(options: OpenAIProviderOptions) {
     this.baseUrl = options.baseUrl;
@@ -61,20 +73,24 @@ export class OpenAIProvider implements Provider {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.extraHeaders = options.extraHeaders ?? {};
     this.includeUsage = options.includeUsage ?? true;
+    this.maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 2));
+    this.retryBaseMs = Math.max(0, options.retryBaseMs ?? 500);
+    this.maxRetryDelayMs = Math.max(0, options.maxRetryDelayMs ?? 30_000);
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   async *stream(request: ChatRequest): AsyncGenerator<StreamEvent, void, void> {
     const url = chatCompletionsUrl(this.baseUrl);
     let response: Response;
     try {
-      response = await this.post(url, request, this.includeUsage);
+      response = await this.postWithRetry(url, request, this.includeUsage);
       if (
         !response.ok &&
         this.includeUsage &&
         isStreamOptionsRejection(response.status) &&
         (await response.clone().text()).includes("stream_options")
       ) {
-        response = await this.post(url, request, false);
+        response = await this.postWithRetry(url, request, false);
       }
     } catch (error) {
       yield { type: "error", error: normalizeAbort(error, request.signal) };
@@ -145,6 +161,46 @@ export class OpenAIProvider implements Provider {
     yield { type: "finish", reason: finishReason };
   }
 
+  private async postWithRetry(
+    url: string,
+    request: ChatRequest,
+    includeUsage: boolean,
+  ): Promise<Response> {
+    let attempt = 0;
+    for (;;) {
+      let response: Response;
+      try {
+        response = await this.post(url, request, includeUsage);
+      } catch (error) {
+        if (!isRetryableNetworkError(error, request.signal) || attempt >= this.maxRetries) {
+          throw error;
+        }
+        await this.waitBeforeRetry(attempt, undefined, request.signal);
+        attempt += 1;
+        continue;
+      }
+
+      if (!isRetryableStatus(response.status) || attempt >= this.maxRetries) {
+        return response;
+      }
+
+      const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+      await cancelResponseBody(response);
+      await this.waitBeforeRetry(attempt, retryAfterMs, request.signal);
+      attempt += 1;
+    }
+  }
+
+  private async waitBeforeRetry(
+    attempt: number,
+    retryAfterMs: number | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const backoff = this.retryBaseMs * 2 ** attempt;
+    const delay = Math.min(this.maxRetryDelayMs, retryAfterMs ?? backoff);
+    await sleepWithAbort(this.sleep, delay, signal);
+  }
+
   private async post(url: string, request: ChatRequest, includeUsage: boolean): Promise<Response> {
     const headers: Record<string, string> = {
       "content-type": "application/json",
@@ -205,11 +261,71 @@ function isStreamOptionsRejection(status: number): boolean {
   return status === 400 || status === 422;
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+function isRetryableNetworkError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return false;
+  return !(error instanceof Error && error.name === "AbortError");
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(value);
+  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  return undefined;
+}
+
+async function cancelResponseBody(response: Response): Promise<void> {
+  if (!response.body) return;
+  try {
+    await response.body.cancel();
+  } catch {
+    // The connection may already be closed; retrying is still safe.
+  }
+}
+
+async function sleepWithAbort(
+  sleep: (ms: number) => Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (!signal) {
+    await sleep(ms);
+    return;
+  }
+  if (signal.aborted) throw abortError();
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(abortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function abortError(): Error {
+  const error = new Error("Request aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function normalizeAbort(error: unknown, signal?: AbortSignal): Error {
   if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-    const aborted = new Error("Request aborted");
-    aborted.name = "AbortError";
-    return aborted;
+    return abortError();
   }
   return error instanceof Error ? error : new Error(String(error));
 }
