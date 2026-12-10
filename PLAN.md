@@ -152,3 +152,7 @@ PLAN.md
 - [x] M9.1 命令沙箱 —— 2026-12-10：macOS seatbelt（读系统/工作区、写工作区/临时/缓存、
   禁网、拒绝敏感 home 路径）、Linux bwrap、`--no-sandbox`/`BYT_SANDBOX=off` 显式逃逸、
   3 个逃逸测试；110 个测试（含 `/private` realpath 解析回归）
+- [x] M9.2 CI 与打包 smoke —— 2026-12-10：GitHub Actions Node 22/24；`pnpm pack` 后临时安装，
+  验证 `byt --version`、库 exports、MCP initialize/tools/list；不发布 npm
+- [x] M9.3 HTTP 鉴权 —— 2026-12-10：`--token`/`BYT_SERVER_TOKEN`、`/api/*` bearer 校验、
+  非回环无 token 拒绝启动、Web UI token 提示；111 个测试

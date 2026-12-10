@@ -101,3 +101,31 @@ test("HTTP server rejects empty prompts", async () => {
     await workspace.cleanup();
   }
 });
+
+test("HTTP server enforces a bearer token on /api routes", async () => {
+  const workspace = await createTempWorkspace();
+  const harness = new Harness({
+    provider: new ScriptedProvider([[]]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+  });
+  const server = createBytServer({ harness, sessionStore: null, token: "secret-token" });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    assert.equal((await fetch(`${base}/api/health`)).status, 401);
+    assert.equal((await fetch(`${base}/api/health`, { headers: { authorization: "Bearer wrong" } })).status, 401);
+    const ok = await fetch(`${base}/api/health`, { headers: { authorization: "Bearer secret-token" } });
+    assert.equal(ok.status, 200);
+    assert.equal((await fetch(`${base}/`, { headers: { authorization: "Bearer secret-token" } })).status, 200);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+  }
+});

@@ -1,6 +1,6 @@
 {
   "name": "byt-harness",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -26,7 +26,9 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "byt": "tsx src/cli.ts",
-    "eval": "tsx src/cli.ts eval"
+    "eval": "tsx src/cli.ts eval",
+    "pack:smoke": "node scripts/pack-smoke.mjs",
+    "prepack": "pnpm build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -35,5 +37,11 @@
   },
   "dependencies": {
     "zod": "^4.6.7"
-  }
+  },
+  "packageManager": "pnpm@11.28.5",
+  "files": [
+    "dist",
+    "README.md",
+    "PLAN.md"
+  ]
 }

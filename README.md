@@ -2,15 +2,16 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M8 CLI/eval 强化已完成** —— Harness 同时支持库、CLI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M9.2 CI/打包 smoke 与 M9.3 HTTP 鉴权已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 110 个测试
+pnpm test        # 111 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
+pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
 ```
 
 ## 作为库使用
@@ -49,10 +50,16 @@ for await (const event of harness.stream("检查项目结构")) {
 ```bash
 pnpm byt serve --port 8787 --workspace .
 # 打开 http://127.0.0.1:8787/
+
+# 需要从其他主机访问时，必须设置 token
+BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
+# 或 pnpm byt serve --host 0.0.0.0 --token change-me
 ```
 
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
-服务没有认证，不要直接暴露到公网。
+设置 `--token` / `BYT_SERVER_TOKEN` 后，所有 `/api/*` 都要求
+`Authorization: Bearer <token>`；Web UI 首次请求会提示输入 token 并仅保存在 sessionStorage。
+**非回环绑定没有 token 会直接拒绝启动。**
 
 API：
 

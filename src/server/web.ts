@@ -34,15 +34,33 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 <script>
 const $ = (id) => document.getElementById(id);
 let session = null, controller = null;
+let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
+function withAuth(extra) {
+  const headers = new Headers(extra || {});
+  if (token) headers.set('authorization', 'Bearer ' + token);
+  return headers;
+}
+async function apiFetch(url, options = {}) {
+  let response = await fetch(url, {...options, headers: withAuth(options.headers)});
+  if (response.status === 401) {
+    const entered = prompt('Access token required');
+    if (entered && entered.trim()) {
+      token = entered.trim();
+      sessionStorage.setItem('byt_token', token);
+      response = await fetch(url, {...options, headers: withAuth(options.headers)});
+    }
+  }
+  return response;
+}
 function line(text) { out.textContent += text; out.scrollTop = out.scrollHeight; }
 function setStatus(text) { $('status').textContent = text || ''; }
 async function health() {
-  const r = await fetch('/api/health'); const h = await r.json();
+  const r = await apiFetch('/api/health'); const h = await r.json();
   $('model').textContent = h.model; $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
 }
 async function sessions() {
-  const r = await fetch('/api/sessions'); const data = await r.json();
+  const r = await apiFetch('/api/sessions'); const data = await r.json();
   const list = $('sessions'); list.textContent = '';
   for (const s of data.sessions) {
     const li = document.createElement('li'); li.textContent = s.title + ' · ' + s.id.slice(0, 8);
@@ -52,7 +70,7 @@ async function sessions() {
   }
 }
 async function createSession() {
-  const r = await fetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
+  const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
   if (!r.ok) { setStatus('cannot create session'); return; }
   const meta = await r.json(); session = meta.id; out.textContent = ''; setStatus('session ' + session); sessions();
 }
@@ -74,7 +92,7 @@ async function send() {
   out.textContent = ''; setStatus('running…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
-    const r = await fetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,session})});
+    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,session})});
     if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
     const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     while (true) {

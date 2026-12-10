@@ -25,13 +25,14 @@ Options:
       --plan               Plan mode
       --yolo               Allow every tool (only for trusted local use)
       --allow <pattern>    Auto-allow a permission key (repeatable)
+      --token <token>      Require a bearer token for /api/* (or BYT_SERVER_TOKEN)
       --no-session         Disable session persistence
       --max-turns <n>      Maximum model turns
       --context-window <n> Context window in tokens
   -h, --help               Show this help
 
-The server has no authentication. Keep the default loopback bind unless you
-put it behind a trusted reverse proxy.
+Without --token, only loopback binds are allowed. Non-loopback binds require a
+token; the Web UI prompts for it and keeps it in sessionStorage.
 `;
 
 export async function serveMain(argv: string[]): Promise<number> {
@@ -44,6 +45,7 @@ export async function serveMain(argv: string[]): Promise<number> {
   let noSession = false;
   let maxTurns: number | undefined;
   let contextWindow: number | undefined;
+  let token = process.env.BYT_SERVER_TOKEN;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -118,6 +120,12 @@ export async function serveMain(argv: string[]): Promise<number> {
         allow.push(value);
         break;
       }
+      case "--token": {
+        const value = take();
+        if (value === null || value.trim() === "") return usageError("--token needs a value");
+        token = value;
+        break;
+      }
       case "--no-session":
         noSession = true;
         break;
@@ -143,8 +151,9 @@ export async function serveMain(argv: string[]): Promise<number> {
     }
   }
 
-  if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") {
-    process.stderr.write("byt serve: warning: binding to a non-loopback host; there is no authentication.\n");
+  const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!loopback && !token) {
+    return usageError("binding to a non-loopback host requires --token (or BYT_SERVER_TOKEN)");
   }
 
   let config;
@@ -187,7 +196,7 @@ export async function serveMain(argv: string[]): Promise<number> {
     maxTokens: config.maxTokens,
     temperature: config.temperature,
   });
-  const server = createBytServer({ harness, sessionStore });
+  const server = createBytServer({ harness, sessionStore, token });
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -199,7 +208,7 @@ export async function serveMain(argv: string[]): Promise<number> {
   const address = server.address() as AddressInfo;
   const displayHost = address.family === "IPv6" ? `[${address.address}]` : address.address;
   process.stdout.write(`byt serve listening on http://${displayHost}:${address.port}\n`);
-  process.stdout.write(`workspace: ${workspace.root}\npermission: ${permissionMode}\n`);
+  process.stdout.write(`workspace: ${workspace.root}\npermission: ${permissionMode}\nauth: ${token ? "bearer token" : "none (loopback)"}\n`);
 
   await new Promise<void>((resolve) => {
     const shutdown = (): void => {

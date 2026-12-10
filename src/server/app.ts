@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
@@ -9,6 +10,8 @@ export interface BytServerOptions {
   maxBodyBytes?: number;
   /** Create a session automatically when /api/run has no sessionId. */
   defaultSession?: boolean;
+  /** Require this bearer token for every /api/* request. */
+  token?: string;
 }
 
 export function createBytServer(options: BytServerOptions): Server {
@@ -28,6 +31,12 @@ async function handleRequest(
   const url = new URL(request.url ?? "/", "http://localhost");
   const method = request.method ?? "GET";
   setSecurityHeaders(response);
+
+  if (url.pathname.startsWith("/api/") && options.token && !isAuthorized(request, options.token)) {
+    response.setHeader("www-authenticate", "Bearer");
+    sendJson(response, 401, { error: "unauthorized" });
+    return;
+  }
 
   if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -222,6 +231,15 @@ function setSecurityHeaders(response: ServerResponse): void {
     "content-security-policy",
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
   );
+}
+
+function isAuthorized(request: IncomingMessage, token: string): boolean {
+  const header = request.headers.authorization;
+  const provided = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : request.headers["x-byt-token"];
+  if (typeof provided !== "string") return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function messageOf(error: unknown): string {
