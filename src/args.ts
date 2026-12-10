@@ -1,0 +1,129 @@
+import type { ConfigOverrides } from "./config.js";
+
+export const HELP = `byt — a minimal agent harness
+
+Usage:
+  byt [options] <prompt>
+  echo "prompt" | byt [options]
+
+Options:
+  -m, --model <name>       Model name (default: gpt-4o-mini)
+      --base-url <url>     OpenAI-compatible API base URL
+      --api-key <key>      API key (prefer BYT_API_KEY)
+      --system <text>      System prompt
+      --max-tokens <n>     Maximum output tokens
+      --temperature <n>    Sampling temperature, 0-2
+  -p, --print              Print mode (no interactive chrome)
+  -h, --help               Show this help
+  -v, --version            Show version
+
+Environment:
+  BYT_API_KEY, BYT_BASE_URL, BYT_MODEL, BYT_SYSTEM_PROMPT,
+  BYT_MAX_TOKENS, BYT_TEMPERATURE, BYT_CONFIG_PATH
+
+Config file:
+  ~/.byt-harness/config.json
+`;
+
+export type ParsedArgs =
+  | { kind: "run"; prompt: string | undefined; print: boolean; overrides: ConfigOverrides }
+  | { kind: "help" }
+  | { kind: "version" }
+  | { kind: "error"; message: string };
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const overrides: ConfigOverrides = {};
+  const positionals: string[] = [];
+  let print = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith("-") || arg === "-") {
+      positionals.push(arg);
+      continue;
+    }
+
+    const eq = arg.indexOf("=");
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    const inlineValue = eq === -1 ? undefined : arg.slice(eq + 1);
+
+    const takeValue = (): string | null => {
+      if (inlineValue !== undefined) return inlineValue;
+      const next = argv[i + 1];
+      if (next === undefined) return null;
+      i += 1;
+      return next;
+    };
+
+    switch (flag) {
+      case "-h":
+      case "--help":
+        return { kind: "help" };
+      case "-v":
+      case "--version":
+        return { kind: "version" };
+      case "-p":
+      case "--print":
+        print = true;
+        break;
+      case "-m":
+      case "--model": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        overrides.model = value;
+        break;
+      }
+      case "--base-url": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        overrides.baseUrl = value;
+        break;
+      }
+      case "--api-key": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        overrides.apiKey = value;
+        break;
+      }
+      case "--system": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        overrides.systemPrompt = value;
+        break;
+      }
+      case "--max-tokens": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          return { kind: "error", message: `--max-tokens must be a positive integer, got "${value}"` };
+        }
+        overrides.maxTokens = parsed;
+        break;
+      }
+      case "--temperature": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
+          return { kind: "error", message: `--temperature must be between 0 and 2, got "${value}"` };
+        }
+        overrides.temperature = parsed;
+        break;
+      }
+      default:
+        return { kind: "error", message: `Unknown option: ${flag}` };
+    }
+  }
+
+  return {
+    kind: "run",
+    prompt: positionals.length > 0 ? positionals.join(" ") : undefined,
+    print,
+    overrides,
+  };
+}

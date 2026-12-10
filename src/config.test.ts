@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  ConfigError,
+  DEFAULT_BASE_URL,
+  DEFAULT_MODEL,
+  loadFileConfig,
+  resolveConfig,
+} from "./config.js";
+
+test("resolveConfig applies defaults", () => {
+  const config = resolveConfig({ env: {}, file: {} });
+  assert.equal(config.baseUrl, DEFAULT_BASE_URL);
+  assert.equal(config.model, DEFAULT_MODEL);
+  assert.equal(config.apiKey, "");
+  assert.ok(config.systemPrompt.length > 0);
+});
+
+test("precedence is overrides > env > file", () => {
+  const config = resolveConfig({
+    file: { apiKey: "file-key", baseUrl: "https://file.example/v1", model: "file-model" },
+    env: { BYT_API_KEY: "env-key", BYT_BASE_URL: "https://env.example/v1", BYT_MODEL: "env-model" },
+    overrides: { model: "flag-model" },
+  });
+  assert.equal(config.apiKey, "env-key");
+  assert.equal(config.baseUrl, "https://env.example/v1");
+  assert.equal(config.model, "flag-model");
+});
+
+test("BYT_API_KEY wins over OPENAI_API_KEY", () => {
+  const config = resolveConfig({ env: { BYT_API_KEY: "byt", OPENAI_API_KEY: "openai" } });
+  assert.equal(config.apiKey, "byt");
+});
+
+test("blank values are treated as unset", () => {
+  const config = resolveConfig({
+    file: { model: "file-model" },
+    env: { BYT_MODEL: "   " },
+    overrides: { model: "" },
+  });
+  assert.equal(config.model, "file-model");
+});
+
+test("numeric env values are parsed", () => {
+  const config = resolveConfig({ env: { BYT_MAX_TOKENS: "256", BYT_TEMPERATURE: "0.5" } });
+  assert.equal(config.maxTokens, 256);
+  assert.equal(config.temperature, 0.5);
+});
+
+test("invalid numbers and URLs are rejected", () => {
+  assert.throws(() => resolveConfig({ env: { BYT_MAX_TOKENS: "nope" } }), ConfigError);
+  assert.throws(() => resolveConfig({ overrides: { baseUrl: "ftp://example.com" } }), /http/);
+  assert.throws(() => resolveConfig({ overrides: { temperature: 3 } }), /temperature/);
+});
+
+test("loadFileConfig reads JSON and rejects invalid files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "byt-config-"));
+  const valid = join(dir, "valid.json");
+  writeFileSync(valid, JSON.stringify({ model: "m", maxTokens: 10 }));
+  assert.deepEqual(loadFileConfig(valid), {
+    apiKey: undefined,
+    baseUrl: undefined,
+    model: "m",
+    systemPrompt: undefined,
+    maxTokens: 10,
+    temperature: undefined,
+  });
+
+  const invalid = join(dir, "invalid.json");
+  writeFileSync(invalid, "{ nope");
+  assert.throws(() => loadFileConfig(invalid), ConfigError);
+
+  assert.deepEqual(loadFileConfig(join(dir, "missing.json")), {});
+});

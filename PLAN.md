@@ -1,0 +1,134 @@
+# byt-harness 规划
+
+> 定位：一个**模型无关的 agent harness**——负责「模型 ↔ 工具 ↔ 上下文 ↔ 权限 ↔ 会话」的运行时，而不是某个具体 agent 产品。CLI 优先，先服务编码任务。
+
+## 1. 假设（待确认）
+
+- 单用户本地使用；首个场景是编码/仓库操作。
+- TypeScript + Node 22+（本机 Node v26.13.1，pnpm 11.28.5）。
+- 模型通过 OpenAI-compatible 接口接入，可配 `baseURL/model/apiKey`；Anthropic 适配器后置。
+- 单进程 CLI；暂不做服务端/多租户。
+
+## 2. 非目标（v0.1）
+
+- Web UI、多用户、云端会话。
+- 向量记忆 / RAG。
+- 多 agent 编排（只预留 subagent 工具接口）。
+- MCP 接入（放到 M4 之后）。
+- 真沙箱隔离（先做权限门 + 工作区 jail；macOS `sandbox-exec` 后置）。
+
+## 3. 核心设计
+
+### 3.1 主循环
+
+```
+input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
+      → 调模型(流式)
+      → 有 tool_calls ? 权限门 → 并行执行 → 结果回填 → 继续
+      → 无 tool_calls → 输出最终文本 → 落盘
+```
+
+必须支持：流式输出、`AbortSignal` 取消、最大轮数/预算、工具错误回传模型、工具结果截断。
+
+### 3.2 工具（v0）
+
+| 工具 | 说明 |
+|---|---|
+| `read_file` | 带行号、支持 offset/limit |
+| `write_file` | 写临时文件后 rename，避免半写 |
+| `edit_file` | 精确字符串替换，失败给出最近似片段 |
+| `list_dir` / `glob` / `grep` | 只读检索 |
+| `run_command` | 工作目录内执行，默认需审批 |
+| `todo_write` | 会话内待办，用于长任务 |
+
+工具 schema 用 zod 定义并自动生成 JSON Schema；工具实现与注册表解耦，为插件化做准备。
+
+### 3.3 权限模型
+
+- 模式：`read-only` / `ask`（默认）/ `allowlist` / `yolo`。
+- 路径必须落在 workspace root 内（realpath 校验，防 symlink 逃逸）。
+- 命令默认逐次审批；denylist 拦 `rm -rf /`、`curl | sh` 等；审批结果写入 trace。
+- `plan` 模式：只允许只读工具，不落盘。
+
+### 3.4 上下文
+
+- token 估算以 provider usage 为准，本地估算兜底。
+- 超过阈值触发压缩：保留 system + 最近 N 轮 + 结构化摘要（目标/已完成/待办/关键文件）。
+- 大输出落盘到会话目录，上下文只留摘要 + 路径。
+- 文件读取带 mtime/hash，重复读直接命中缓存。
+
+### 3.5 会话与可观测
+
+- 存储：`~/.byt-harness/sessions/<id>/{meta.json,transcript.jsonl}`。
+- `--continue` / `--resume <id>`；`--print` 非交互模式（CI 用）。
+- 事件总线记录 turn / tool / model / cost；trace 可 replay 复现一次运行。
+
+## 4. 里程碑与验收标准
+
+### M0 骨架（0.5–1 天）
+
+- pnpm + tsconfig + `src/cli.ts` + 配置加载 + provider 适配器 + 单轮流式输出。
+- **验收**：`pnpm byt "say hi"` 能流式输出；缺 key 时报错清晰；`--model/--base-url` 生效。
+
+### M1 工具循环（2–3 天）
+
+- 工具注册表 + zod 校验 + 7 个基础工具 + 权限门 + 取消 + 最大轮数。
+- **验收**：在 fixture 仓库里修好一个预置 failing test；全程有审批记录；Ctrl-C 中断后无半写文件。
+
+### M2 上下文与会话（2–3 天）
+
+- token 预算、自动压缩、会话持久化/resume、JSONL trace、replay。
+- **验收**：构造 200k token 压力会话，压缩后任务仍能完成；kill 后 resume 可继续；trace 能 replay。
+
+### M3 安全与交互（2 天）
+
+- 路径 jail、命令 denylist、diff 预览、plan 模式、`--print/--json`。
+- **验收**：越界路径与危险命令被拦截并说明原因；plan 模式零写入；CI 非交互可跑。
+
+### M4 扩展与评测（3–5 天）
+
+- 插件式工具 API、subagent 工具、eval runner 与报告。
+- **验收**：5 个 eval 任务一键跑出通过率/token/轮数报表；新增工具无需改核心。
+
+总计约 2 周（单人）。
+
+## 5. 目录结构
+
+```
+src/
+  cli.ts
+  config.ts
+  agent/{loop,prompt,compaction}.ts
+  providers/{types,openai}.ts
+  tools/{registry,fs,shell,search,todo}.ts
+  permissions/{policy,approve}.ts
+  session/{store,trace}.ts
+  util/
+evals/tasks/<name>/{task.md,setup.sh,verify.sh}
+PLAN.md
+```
+
+## 6. 待确认决策
+
+| # | 决策 | 推荐 |
+|---|---|---|
+| D1 | 语言/运行时 | TypeScript + Node（本机已具备） |
+| D2 | 首个 provider | OpenAI-compatible |
+| D3 | 产品形态 | CLI（库化留到 M4） |
+| D4 | 默认权限 | `ask` |
+| D5 | 是否发布 npm | 先私有，不发布 |
+
+## 7. 风险
+
+- **provider 流式工具调用差异**：适配器层统一为内部事件，不让差异泄漏进主循环。
+- **压缩质量**：先规则化摘要（目标/决定/待办/文件），不做自由总结；保留最近工具结果原文。
+- **命令执行安全**：默认审批 + jail + denylist，明确「不是沙箱」；后续接 `sandbox-exec`。
+- **评测噪声**：固定 fixture、固定 seed、每任务跑 3 次取通过率。
+
+## 8. 进度
+
+- [x] M0 骨架 —— 2026-12-10
+- [ ] M1 工具循环
+- [ ] M2 上下文与会话
+- [ ] M3 安全与交互
+- [ ] M4 扩展与评测
