@@ -47,6 +47,23 @@ test("seatbelt allows workspace writes but denies home escapes", async () => {
   }
 });
 
+test("seatbelt permits /private realpath resolution", async () => {
+  if (process.platform !== "darwin" || !sandboxAvailable()) return;
+  const workspace = await createTempWorkspace();
+  try {
+    const output = await runShell(
+      "node -e \"console.log(require('node:fs').realpathSync('/private'))\"",
+      workspace.root,
+      5000,
+      new AbortController().signal,
+    );
+    assert.match(output, /exit code: 0/);
+    assert.match(output, /\/private/);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
 test("seatbelt denies network access", async () => {
   if (process.platform !== "darwin" || !sandboxAvailable() || !existsSync("/usr/bin/curl")) return;
   const server = createServer((socket) => socket.end("ok"));

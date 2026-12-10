@@ -8,7 +8,7 @@
 
 ```bash
 pnpm install
-pnpm test        # 109 个测试
+pnpm test        # 110 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```

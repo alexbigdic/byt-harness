@@ -89,6 +89,7 @@ function buildSeatbeltProfile(cwd: string, options: SandboxOptions): string {
     "/Library",
     "/opt",
     "/etc",
+    "/private",
     "/private/etc",
     "/private/var",
     "/var",
