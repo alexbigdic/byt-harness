@@ -146,3 +146,6 @@ PLAN.md
   MCP tool 适配器、`--mcp`/`--mcp-config`、生命周期清理；102 个测试
 - [x] M7 HTTP API 与 Web UI —— 2026-12-10：`byt serve`、health/sessions/run SSE API、
   最小浏览器 UI、回环绑定与安全默认值；104 个测试
+- [x] M8 CLI/eval 强化 —— 2026-12-10：`byt mcp-serve`（MCP server）、`eval --list`、
+  3 个更难评测任务（共 8 个）、权限门复用；106 个测试；
+  DeepSeek V4.1 Flash 1017 基线 8/8、103,305 tokens、114.9s

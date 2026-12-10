@@ -16,6 +16,7 @@ Options:
       --api-key <key>      API key (prefer BYT_API_KEY)
       --max-turns <n>      Maximum model turns per task (default 30)
       --repeat <n>         Run the whole suite n times (default 1)
+      --list               List discovered tasks and exit
       --json               Emit the report as JSON
   -h, --help               Show this help
 `;
@@ -26,6 +27,7 @@ export async function evalMain(argv: string[]): Promise<number> {
   let json = false;
   let maxTurns = 30;
   let repeat = 1;
+  let list = false;
   const overrides: ConfigOverrides = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -84,21 +86,15 @@ export async function evalMain(argv: string[]): Promise<number> {
         repeat = Number(value);
         break;
       }
+      case "--list":
+        list = true;
+        break;
       case "--json":
         json = true;
         break;
       default:
         return evalError(`Unknown option: ${arg}`);
     }
-  }
-
-  let config;
-  try {
-    config = loadConfig({ overrides });
-    requireApiKeyForRemote(config);
-  } catch (error) {
-    process.stderr.write(`byt eval: ${error instanceof Error ? error.message : String(error)}\n`);
-    return 1;
   }
 
   let tasks;
@@ -113,6 +109,19 @@ export async function evalMain(argv: string[]): Promise<number> {
   }
   if (tasks.length === 0) {
     process.stderr.write(`byt eval: no tasks found${selected.length ? ` matching ${selected.join(", ")}` : ""}\n`);
+    return 1;
+  }
+  if (list) {
+    for (const task of tasks) process.stdout.write(`${task.name}\n`);
+    return 0;
+  }
+
+  let config;
+  try {
+    config = loadConfig({ overrides });
+    requireApiKeyForRemote(config);
+  } catch (error) {
+    process.stderr.write(`byt eval: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
 

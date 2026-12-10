@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M7 HTTP API 与 Web UI 已完成** —— 同一套 Harness 可通过本地 HTTP/SSE 服务和浏览器界面使用。
+当前进度：**M8 CLI/eval 强化已完成** —— Harness 同时支持库、CLI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 104 个测试
+pnpm test        # 106 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -67,9 +67,9 @@ curl -N http://127.0.0.1:8787/api/run \
   -d '{"prompt":"总结这个项目"}'
 ```
 
-## MCP 工具
+## MCP 工具（client）
 
-通过 `--mcp` 启动一个 MCP stdio server，或通过 `--mcp-config` 读取 JSON：
+通过 `--mcp` 连接一个 MCP stdio server，或通过 `--mcp-config` 读取 JSON：
 
 ```bash
 pnpm byt --mcp 'files=npx -y @modelcontextprotocol/server-filesystem .' \
@@ -91,6 +91,29 @@ pnpm byt --mcp 'files=npx -y @modelcontextprotocol/server-filesystem .' \
 
 MCP 工具会被命名为 `mcp_<server>_<tool>`，`readOnlyHint` 会映射为只读权限；
 其余工具仍走正常审批。服务在进程退出时关闭。
+
+## 把 Harness 暴露为 MCP server
+
+```bash
+pnpm byt mcp-serve --read-only --workspace .
+# 默认 read-only；可信工作区可用 --yolo
+```
+
+它通过 stdin/stdout 使用换行分隔的 JSON-RPC 2.0，支持 `initialize`、`tools/list`、
+`tools/call`，stdout 只输出协议消息（日志走 stderr）。其他 MCP client 可以这样接入：
+
+```json
+{
+  "mcpServers": {
+    "byt": {
+      "command": "byt",
+      "args": ["mcp-serve", "--read-only", "-C", "."]
+    }
+  }
+}
+```
+
+MCP server 使用与 CLI 相同的权限门；默认不提供认证，不要暴露到不可信进程。
 
 ## 使用
 
@@ -213,7 +236,12 @@ pnpm eval                         # 全部任务，通过率/token/轮数报表
 pnpm eval --task fix-add          # 单个任务
 pnpm eval --repeat 3              # 重复 3 次，输出每任务通过率/平均 token/轮数
 pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs + aggregate）
+pnpm eval --list                  # 只列出任务，不需要 API key
 ```
+
+当前 8 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+多文件平均函数修复。2026-12-10 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：
+8/8 通过，103,305 tokens，114.9s。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。

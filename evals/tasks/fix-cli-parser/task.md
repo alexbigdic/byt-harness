@@ -1,0 +1,1 @@
+The CLI option parser has a bug: `parseArgs(["--name", "demo", "--verbose"])` returns the wrong shape for boolean flags. Fix it so a bare `--verbose` becomes `{ verbose: true }` and `--name demo` becomes `{ name: "demo" }`. Do not modify the tests. Run `npm test`.
