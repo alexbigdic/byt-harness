@@ -156,3 +156,5 @@ PLAN.md
   验证 `byt --version`、库 exports、MCP initialize/tools/list；不发布 npm
 - [x] M9.3 HTTP 鉴权 —— 2026-12-10：`--token`/`BYT_SERVER_TOKEN`、`/api/*` bearer 校验、
   非回环无 token 拒绝启动、Web UI token 提示；111 个测试
+- [x] M9.4 HTTP 会话并发保护 —— 2026-12-10：同一 session 同时只允许一个 `/api/run`，
+  冲突返回 409，客户端断开自动释放；112 个测试

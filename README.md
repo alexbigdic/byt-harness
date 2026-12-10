@@ -8,7 +8,7 @@
 
 ```bash
 pnpm install
-pnpm test        # 111 个测试
+pnpm test        # 112 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -66,7 +66,7 @@ API：
 - `GET /api/health`
 - `GET /api/sessions` / `GET /api/sessions/:id`
 - `POST /api/sessions`（`{"title":"..."}`）
-- `POST /api/run`（`{"prompt":"...","sessionId":"..."}`，返回 SSE 事件）
+- `POST /api/run`（`{"prompt":"...","sessionId":"..."}`，返回 SSE 事件；同一会话并发运行返回 409）
 
 ```bash
 curl -N http://127.0.0.1:8787/api/run \

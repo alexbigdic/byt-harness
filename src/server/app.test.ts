@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Harness } from "../harness.js";
 import { SessionStore } from "../session/store.js";
 import { createTempWorkspace, ScriptedProvider } from "../test-helpers.js";
+import type { Provider } from "../providers/types.js";
 import { createBytServer } from "./app.js";
 
 test("HTTP server exposes health, UI, and an SSE run", async () => {
@@ -127,5 +128,58 @@ test("HTTP server enforces a bearer token on /api routes", async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await workspace.cleanup();
+  }
+});
+
+class SlowProvider implements Provider {
+  readonly name = "slow";
+  async *stream(): AsyncGenerator<{ type: "finish"; reason: string }> {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    yield { type: "finish", reason: "stop" };
+  }
+}
+
+test("HTTP server rejects concurrent runs for one session", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new SlowProvider(),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+    const meta = (await (await fetch(`${base}/api/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "concurrent" }),
+    })).json()) as { id: string };
+
+    const run = (prompt: string) =>
+      fetch(`${base}/api/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt, sessionId: meta.id }),
+      });
+    const first = run("first");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = await run("second");
+    assert.equal(second.status, 409);
+    const firstResponse = await first;
+    assert.equal(firstResponse.status, 200);
+    await firstResponse.text();
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
   }
 });

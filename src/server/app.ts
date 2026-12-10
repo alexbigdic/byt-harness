@@ -15,8 +15,9 @@ export interface BytServerOptions {
 }
 
 export function createBytServer(options: BytServerOptions): Server {
+  const activeSessions = new Set<string>();
   return createHttpServer((request, response) => {
-    void handleRequest(request, response, options).catch((error) => {
+    void handleRequest(request, response, options, activeSessions).catch((error) => {
       if (!response.headersSent) sendJson(response, 500, { error: messageOf(error) });
       else response.end();
     });
@@ -27,6 +28,7 @@ async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
   options: BytServerOptions,
+  activeSessions: Set<string>,
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://localhost");
   const method = request.method ?? "GET";
@@ -104,7 +106,7 @@ async function handleRequest(
     return;
   }
   if (method === "POST" && url.pathname === "/api/run") {
-    await runStream(request, response, options);
+    await runStream(request, response, options, activeSessions);
     return;
   }
   sendJson(response, 404, { error: "not found" });
@@ -114,6 +116,7 @@ async function runStream(
   request: IncomingMessage,
   response: ServerResponse,
   options: BytServerOptions,
+  activeSessions: Set<string>,
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
@@ -151,9 +154,18 @@ async function runStream(
     sessionId = meta.id;
   }
 
+  if (sessionId !== undefined) {
+    if (activeSessions.has(sessionId)) {
+      sendJson(response, 409, { error: "session is already running" });
+      return;
+    }
+    activeSessions.add(sessionId);
+  }
+
   const controller = new AbortController();
   let finished = false;
   response.on("close", () => {
+    if (sessionId !== undefined) activeSessions.delete(sessionId);
     if (!finished) controller.abort();
   });
   response.writeHead(200, {
@@ -187,6 +199,7 @@ async function runStream(
     if (!response.writableEnded) writeEvent(response, "error", { message: messageOf(error) });
   } finally {
     finished = true;
+    if (sessionId !== undefined) activeSessions.delete(sessionId);
     if (!response.writableEnded) response.end();
   }
 }
