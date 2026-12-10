@@ -303,3 +303,30 @@ test("survives a 200k-token history under a 200k context window", async () => {
     await temp.cleanup();
   }
 });
+
+test("spills oversized tool results and reads them back by artifact name", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const big = "x".repeat(50_000);
+    await writeFile(join(temp.root, "big.txt"), big);
+    const artifactDir = join(temp.root, "artifacts");
+    const provider = new ScriptedProvider([
+      toolCallScript("read_file", '{"path":"big.txt"}'),
+      toolCallScript("read_tool_output", '{"name":"read_file-call_1.txt"}', "call_2"),
+      finalScript("Done."),
+    ]);
+
+    const events = await collectEvents(
+      runAgent(options(provider, temp.root, { artifactDir })),
+    );
+    const results = events.filter((event) => event.type === "tool_result");
+    assert.equal(results.length, 2);
+    assert.match(results[0]!.content, /read_tool_output/);
+    assert.match(results[0]!.content, /read_file-call_1\.txt/);
+    assert.match(results[1]!.content, /lines 1-1/);
+    assert.match(results[1]!.content, /x{100}/);
+    await access(join(artifactDir, "read_file-call_1.txt"));
+  } finally {
+    await temp.cleanup();
+  }
+});

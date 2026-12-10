@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
 import type {
@@ -32,6 +33,8 @@ export interface HarnessOptions {
   trace?: TraceSink;
   /** A store enables `sessionId` persistence. Library default: no persistence. */
   sessionStore?: SessionStore | null;
+  /** Optional directory for spilling oversized tool results. */
+  artifactDir?: string;
 }
 
 export interface HarnessRunOptions {
@@ -65,6 +68,7 @@ export class Harness {
   readonly gate: PermissionGate;
   readonly systemPrompt: string;
   readonly sessionStore: SessionStore | null;
+  readonly artifactDir?: string;
   readonly contextWindow: number;
   readonly maxTurns: number;
   readonly maxTokens?: number;
@@ -89,6 +93,7 @@ export class Harness {
         ? options.permission
         : new PermissionGate(options.permission ?? { mode: "read-only" });
     this.sessionStore = options.sessionStore ?? null;
+    this.artifactDir = options.artifactDir;
     this.contextWindow = options.contextWindow ?? 128_000;
     this.maxTurns = options.maxTurns ?? 50;
     this.maxTokens = options.maxTokens;
@@ -141,6 +146,11 @@ export class Harness {
     }
     const childRegistry = new ToolRegistry(this.registry.list().filter((tool) => tool.name !== "subagent"));
     const signal = options.signal ?? new AbortController().signal;
+    const artifactDir =
+      this.artifactDir ??
+      (this.sessionStore && sessionId !== undefined
+        ? join(this.sessionStore.dir(sessionId), "artifacts")
+        : undefined);
     const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
       let text = "";
       let turns = 0;
@@ -162,6 +172,7 @@ export class Harness {
         temperature: this.temperature,
         signal,
         contextWindow: this.contextWindow,
+        artifactDir,
       })) {
         if (event.type === "text_delta") text += event.text;
         else if (event.type === "turn") turns += 1;
@@ -191,6 +202,7 @@ export class Harness {
       contextWindow: this.contextWindow,
       onMessage,
       runSubagent,
+      artifactDir,
     })) {
       await options.onEvent?.(event);
       yield event;

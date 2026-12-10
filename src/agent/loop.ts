@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { compactMessages } from "../context/compact.js";
 import { estimateToolTokens } from "../context/tokens.js";
 import type { PermissionDecision, PermissionGate } from "../permissions.js";
@@ -29,6 +31,8 @@ export interface AgentRunOptions {
   onMessage?: (message: ChatMessage) => void | Promise<void>;
   /** Enables the subagent tool when supplied. */
   runSubagent?: ToolContext["runSubagent"];
+  /** Directory for spilling oversized tool results so the model can page them. */
+  artifactDir?: string;
 }
 
 export type AgentEvent =
@@ -248,6 +252,7 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
       signal,
       todos,
       runSubagent: options.runSubagent,
+      artifactDir: options.artifactDir,
     };
     const allowed = prepared.filter(
       (entry): entry is PreparedCall & { input: unknown; tool: Tool; decision: PermissionDecision } =>
@@ -287,7 +292,11 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
         : entry.decision?.allowed === false
           ? { ok: false, content: `Error: permission denied: ${entry.decision.reason}` }
           : results.get(entry.call.id) ?? { ok: false, content: "Error: tool was not executed" };
-      const content = truncate(result.content, MAX_TOOL_RESULT_CHARS);
+      const content = await spillOrTruncate(result.content, {
+        artifactDir: options.artifactDir,
+        id: entry.call.id,
+        name,
+      });
       const toolMessage: ChatMessage = { role: "tool", tool_call_id: entry.call.id, content };
       messages.push(toolMessage);
       const toolPersistError = await persist(toolMessage);
@@ -309,6 +318,29 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   const error = new Error(`Reached max turns (${maxTurns}) without a final answer.`);
   options.trace?.write({ type: "error", message: error.message });
   yield { type: "error", error };
+}
+
+async function spillOrTruncate(
+  content: string,
+  options: { artifactDir?: string; id: string; name: string },
+): Promise<string> {
+  if (content.length <= MAX_TOOL_RESULT_CHARS || !options.artifactDir) {
+    return truncate(content, MAX_TOOL_RESULT_CHARS);
+  }
+  const safeName = `${options.name}-${options.id}`
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120) || "tool-output";
+  const artifact = `${safeName}.txt`;
+  try {
+    await mkdir(options.artifactDir, { recursive: true });
+    await writeFile(join(options.artifactDir, artifact), content, "utf8");
+  } catch {
+    return truncate(content, MAX_TOOL_RESULT_CHARS);
+  }
+  const preview = content.slice(0, 4_000);
+  return `${preview}\n\n[Output truncated: ${content.length} chars. Full result saved as ${artifact}. ` +
+    `Use read_tool_output with name "${artifact}" and optional offset/limit to read more.]`;
 }
 
 function assembleToolCalls(accumulators: Map<number, ToolCallAccumulator>): ToolCall[] {

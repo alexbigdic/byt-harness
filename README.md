@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.13 26 任务基线完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.14 大输出落盘（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 143 个测试
+pnpm test        # 144 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -202,8 +202,10 @@ echo "say hi" | pnpm byt
 ## 工具与权限
 
 内置工具：`read_file`、`write_file`、`write_docx`、`write_xlsx`、`write_pptx`、
-`edit_file`、`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`。
-所有路径都被限制在工作区内（含 symlink 解析）。`write_docx` 用纯文本生成简单 Word
+`edit_file`、`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`、
+`read_tool_output`。
+普通文件路径都被限制在工作区内（含 symlink 解析）；`read_tool_output` 只能读取当前会话的
+artifact 目录。`write_docx` 用纯文本生成简单 Word
 （每行一个段落）；`write_xlsx` 用行/列数据生成单工作表 Excel，字符串按字面写入，
 不会变成公式；`write_pptx` 生成带标题/要点的宽屏演示文稿。三者写入前都走正常审批。
 

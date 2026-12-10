@@ -7,6 +7,7 @@ import { subagentTool } from "./subagent.js";
 import { writeXlsxTool } from "./office.js";
 import { writeDocxTool } from "./docx.js";
 import { writePptxTool } from "./pptx.js";
+import { readToolOutputTool } from "./artifact.js";
 
 export function createDefaultRegistry(): ToolRegistry {
   return new ToolRegistry([
@@ -22,6 +23,7 @@ export function createDefaultRegistry(): ToolRegistry {
     writeXlsxTool,
     writeDocxTool,
     writePptxTool,
+    readToolOutputTool,
   ]);
 }
 

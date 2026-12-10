@@ -42,6 +42,7 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 | `run_command` | 工作目录内执行，默认需审批 |
 | `todo_write` | 会话内待办，用于长任务 |
 | `subagent` | 单层子任务，隔离上下文 |
+| `read_tool_output` | 分页读取被落盘的大工具输出 |
 | `mcp_*` / 插件工具 | 外部 MCP server 与本地插件 |
 
 工具 schema 用 zod 定义并自动生成 JSON Schema；工具实现与注册表解耦，为插件化做准备。
@@ -57,7 +58,8 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 
 - token 估算以 provider usage 为准，本地估算兜底。
 - 超过阈值触发压缩：保留 system + 最近 N 轮 + 结构化摘要（目标/已完成/待办/关键文件）。
-- 大输出落盘到会话目录，上下文只留摘要 + 路径。
+- 大输出落盘到会话目录，上下文只留摘要 + 路径（已实现：超过 40k 字符写入
+  `<session>/artifacts/`，模型用 `read_tool_output` 分页读取）。
 - 文件读取带 mtime/hash，重复读直接命中缓存。
 
 ### 3.5 会话与可观测
@@ -222,3 +224,6 @@ PLAN.md
   的评测任务。
 - [x] M13.11 启动优化 —— 2026-12-11：TUI 的 Ink/React 与 `pptxgenjs` 改为按需动态
   导入，普通 CLI 启动不再加载它们。
+- [x] M13.14 大输出落盘 —— 2026-12-11：超过 40k 字符的工具结果写入会话
+  `artifacts/`，上下文只保留前 4k 预览和文件名；新增只读 `read_tool_output`
+  （行 offset/limit，路径 jail），新增 1 个测试（共 144 个）。

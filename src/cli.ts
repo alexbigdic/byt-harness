@@ -140,6 +140,8 @@ async function main(argv: string[]): Promise<number> {
 
   const activeSession =
     sessionStore && sessionId ? { store: sessionStore, id: sessionId } : undefined;
+  const artifactDir =
+    sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
@@ -226,6 +228,7 @@ async function main(argv: string[]): Promise<number> {
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       trace,
+      artifactDir,
     });
     try {
       return await runTui({
@@ -257,6 +260,7 @@ async function main(argv: string[]): Promise<number> {
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       trace,
+      artifactDir,
     });
     try {
       return await chatMain({
@@ -295,6 +299,7 @@ async function main(argv: string[]): Promise<number> {
       temperature: config.temperature,
       signal: controller.signal,
       contextWindow: config.contextWindow,
+      artifactDir,
     })) {
       if (event.type === "text_delta") text += event.text;
       else if (event.type === "turn") turns += 1;
@@ -333,6 +338,7 @@ async function main(argv: string[]): Promise<number> {
       signal: controller.signal,
       trace,
       history,
+      artifactDir,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       onMessage: activeSession
         ? async (message) => {

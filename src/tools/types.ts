@@ -29,6 +29,8 @@ export interface ToolContext {
   todos: TodoStore;
   /** Optional child-agent runner, normally supplied by the CLI. */
   runSubagent?: (request: SubagentRequest) => Promise<SubagentResult>;
+  /** Directory containing full tool outputs that were too large for context. */
+  artifactDir?: string;
 }
 
 export interface Tool {
