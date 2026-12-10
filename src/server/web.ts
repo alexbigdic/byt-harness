@@ -1,0 +1,95 @@
+export const WEB_UI = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>byt harness</title>
+<style>
+:root{color-scheme:dark;--bg:#111318;--panel:#171a21;--line:#2a2f3a;--text:#e6e8ee;--muted:#9aa3b2;--accent:#7aa2ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+header b{font-size:16px}header span{color:var(--muted)}
+main{display:grid;grid-template-columns:240px 1fr;height:calc(100vh - 49px)}
+aside{border-right:1px solid var(--line);padding:12px;overflow:auto}
+aside button{width:100%;margin-bottom:10px}ul{list-style:none;padding:0;margin:0}li{padding:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:12px;overflow:hidden}
+li:hover,li.active{background:var(--panel);color:var(--text)}
+section.chat{display:flex;flex-direction:column;min-width:0;padding:16px;gap:10px}
+#output{flex:1;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+#prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
+.row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
+button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
+#status{color:var(--muted);font-size:12px;min-height:18px}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
+</style>
+</head>
+<body>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span></header>
+<main>
+<aside><button id="new">New session</button><ul id="sessions"></ul></aside>
+<section class="chat">
+<pre id="output"></pre>
+<textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
+<div class="row"><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let session = null, controller = null;
+const out = $('output');
+function line(text) { out.textContent += text; out.scrollTop = out.scrollHeight; }
+function setStatus(text) { $('status').textContent = text || ''; }
+async function health() {
+  const r = await fetch('/api/health'); const h = await r.json();
+  $('model').textContent = h.model; $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
+}
+async function sessions() {
+  const r = await fetch('/api/sessions'); const data = await r.json();
+  const list = $('sessions'); list.textContent = '';
+  for (const s of data.sessions) {
+    const li = document.createElement('li'); li.textContent = s.title + ' · ' + s.id.slice(0, 8);
+    li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
+    li.onclick = () => { session = s.id; out.textContent = ''; setStatus('session ' + s.id); sessions(); };
+    list.appendChild(li);
+  }
+}
+async function createSession() {
+  const r = await fetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
+  if (!r.ok) { setStatus('cannot create session'); return; }
+  const meta = await r.json(); session = meta.id; out.textContent = ''; setStatus('session ' + session); sessions();
+}
+function handleChunk(chunk) {
+  const lines = chunk.split('\\n'); let event = 'message'; let data = '';
+  for (const l of lines) { if (l.startsWith('event:')) event = l.slice(6).trim(); else if (l.startsWith('data:')) data += l.slice(5).trim(); }
+  if (!data) return;
+  let value; try { value = JSON.parse(data); } catch { return; }
+  if (event === 'text_delta') line(value.text || '');
+  else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
+  else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
+  else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
+  else if (event === 'meta' && value.session) { session = value.session; sessions(); }
+  else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
+  else if (event === 'done') { setStatus('done'); }
+}
+async function send() {
+  const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
+  out.textContent = ''; setStatus('running…'); $('send').disabled = true; $('stop').disabled = false;
+  controller = new AbortController();
+  try {
+    const r = await fetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,session})});
+    if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
+    const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+    while (true) {
+      const {done,value} = await reader.read(); if (done) break;
+      buffer += decoder.decode(value,{stream:true});
+      let i; while ((i = buffer.indexOf('\\n\\n')) >= 0) { handleChunk(buffer.slice(0,i)); buffer = buffer.slice(i+2); }
+    }
+  } catch (e) { if (e.name !== 'AbortError') setStatus(String(e)); else setStatus('stopped'); }
+  finally { controller = null; $('send').disabled = false; $('stop').disabled = true; }
+}
+$('send').onclick = send;
+$('stop').onclick = () => { if (controller) controller.abort(); };
+$('new').onclick = createSession;
+$('prompt').addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') send(); });
+health(); sessions();
+</script>
+</body>
+</html>`;

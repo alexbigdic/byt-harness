@@ -60,3 +60,5 @@ export {
 } from "./mcp/client.js";
 export { McpManager } from "./mcp/manager.js";
 export { McpTool, toolName } from "./mcp/tools.js";
+export { createBytServer, type BytServerOptions } from "./server/app.js";
+export { WEB_UI } from "./server/web.js";

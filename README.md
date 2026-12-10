@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M6 MCP 工具接入已完成** —— 在 M5 的可嵌入运行时之上，支持通过 stdio 接入任意 MCP server 的工具。
+当前进度：**M7 HTTP API 与 Web UI 已完成** —— 同一套 Harness 可通过本地 HTTP/SSE 服务和浏览器界面使用。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 102 个测试
+pnpm test        # 104 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -43,6 +43,29 @@ for await (const event of harness.stream("检查项目结构")) {
 
 `Harness` 可以注入自定义 `Provider`、`ToolRegistry`、`PermissionGate`、`SessionStore`
 和 `TraceSink`；传入 `sessionId` 时会从会话存储恢复历史并持久化新消息。
+
+## HTTP API 与 Web UI
+
+```bash
+pnpm byt serve --port 8787 --workspace .
+# 打开 http://127.0.0.1:8787/
+```
+
+默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
+服务没有认证，不要直接暴露到公网。
+
+API：
+
+- `GET /api/health`
+- `GET /api/sessions` / `GET /api/sessions/:id`
+- `POST /api/sessions`（`{"title":"..."}`）
+- `POST /api/run`（`{"prompt":"...","sessionId":"..."}`，返回 SSE 事件）
+
+```bash
+curl -N http://127.0.0.1:8787/api/run \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"总结这个项目"}'
+```
 
 ## MCP 工具
 

@@ -1,0 +1,229 @@
+import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Harness } from "../harness.js";
+import { SessionNotFoundError, type SessionStore } from "../session/store.js";
+import { WEB_UI } from "./web.js";
+
+export interface BytServerOptions {
+  harness: Harness;
+  sessionStore?: SessionStore | null;
+  maxBodyBytes?: number;
+  /** Create a session automatically when /api/run has no sessionId. */
+  defaultSession?: boolean;
+}
+
+export function createBytServer(options: BytServerOptions): Server {
+  return createHttpServer((request, response) => {
+    void handleRequest(request, response, options).catch((error) => {
+      if (!response.headersSent) sendJson(response, 500, { error: messageOf(error) });
+      else response.end();
+    });
+  });
+}
+
+async function handleRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: BytServerOptions,
+): Promise<void> {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const method = request.method ?? "GET";
+  setSecurityHeaders(response);
+
+  if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    response.end(WEB_UI);
+    return;
+  }
+  if (method === "GET" && url.pathname === "/favicon.ico") {
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/health") {
+    sendJson(response, 200, {
+      ok: true,
+      model: options.harness.model,
+      workspace: options.harness.workspace.root,
+      mode: options.harness.permissionMode,
+      sessions: options.sessionStore !== null && options.sessionStore !== undefined,
+    });
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/sessions") {
+    if (!options.sessionStore) {
+      sendJson(response, 200, { sessions: [] });
+      return;
+    }
+    const sessions = await options.sessionStore.list();
+    sendJson(response, 200, {
+      sessions: sessions.filter((session) => session.workspace === options.harness.workspace.root),
+    });
+    return;
+  }
+  if (method === "POST" && url.pathname === "/api/sessions") {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const body = await readJson(request, options.maxBodyBytes);
+    const title = typeof body.title === "string" && body.title.trim() ? body.title : "web session";
+    const meta = await options.sessionStore.create({
+      workspace: options.harness.workspace.root,
+      model: options.harness.model,
+      title,
+    });
+    sendJson(response, 201, meta);
+    return;
+  }
+  if (method === "GET" && url.pathname.startsWith("/api/sessions/")) {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+    if (!id) {
+      sendJson(response, 400, { error: "missing session id" });
+      return;
+    }
+    try {
+      const loaded = await options.sessionStore.load(id);
+      sendJson(response, 200, loaded);
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+    }
+    return;
+  }
+  if (method === "POST" && url.pathname === "/api/run") {
+    await runStream(request, response, options);
+    return;
+  }
+  sendJson(response, 404, { error: "not found" });
+}
+
+async function runStream(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: BytServerOptions,
+): Promise<void> {
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(request, options.maxBodyBytes);
+  } catch (error) {
+    sendJson(response, 400, { error: messageOf(error) });
+    return;
+  }
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) {
+    sendJson(response, 400, { error: "prompt is required" });
+    return;
+  }
+  const requestedSession = typeof body.sessionId === "string" ? body.sessionId : undefined;
+  let sessionId = requestedSession;
+  if (sessionId !== undefined && !options.sessionStore) {
+    sendJson(response, 400, { error: "sessions are disabled" });
+    return;
+  }
+  if (sessionId !== undefined && options.sessionStore) {
+    try {
+      await options.sessionStore.loadMeta(sessionId);
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+      return;
+    }
+  }
+  if (sessionId === undefined && options.sessionStore && options.defaultSession !== false) {
+    const meta = await options.sessionStore.create({
+      workspace: options.harness.workspace.root,
+      model: options.harness.model,
+      title: prompt,
+    });
+    sessionId = meta.id;
+  }
+
+  const controller = new AbortController();
+  let finished = false;
+  response.on("close", () => {
+    if (!finished) controller.abort();
+  });
+  response.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  response.flushHeaders();
+  writeEvent(response, "meta", {
+    session: sessionId ?? null,
+    model: options.harness.model,
+    workspace: options.harness.workspace.root,
+  });
+
+  try {
+    for await (const event of options.harness.stream(prompt, {
+      sessionId,
+      signal: controller.signal,
+    })) {
+      if (response.writableEnded) break;
+      if (event.type === "done") {
+        writeEvent(response, "done", { session: sessionId ?? null });
+      } else if (event.type === "error") {
+        writeEvent(response, "error", { message: event.error.message, name: event.error.name });
+      } else {
+        writeEvent(response, event.type, event);
+      }
+    }
+  } catch (error) {
+    if (!response.writableEnded) writeEvent(response, "error", { message: messageOf(error) });
+  } finally {
+    finished = true;
+    if (!response.writableEnded) response.end();
+  }
+}
+
+function writeEvent(response: ServerResponse, event: string, data: unknown): void {
+  response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+async function readJson(request: IncomingMessage, maxBytes = 1_000_000): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    total += buffer.length;
+    if (total > maxBytes) throw new Error(`request body exceeds ${maxBytes} bytes`);
+    chunks.push(buffer);
+  }
+  const text = Buffer.concat(chunks).toString("utf8").trim();
+  if (!text) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("request body must be valid JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("request body must be a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function sendJson(response: ServerResponse, status: number, value: unknown): void {
+  if (response.writableEnded) return;
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.end(`${JSON.stringify(value)}\n`);
+}
+
+function setSecurityHeaders(response: ServerResponse): void {
+  response.setHeader("x-content-type-options", "nosniff");
+  response.setHeader("referrer-policy", "no-referrer");
+  response.setHeader(
+    "content-security-policy",
+    "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+  );
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

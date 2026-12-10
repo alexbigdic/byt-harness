@@ -7,6 +7,7 @@ Usage:
   byt [options] <prompt>
   echo "prompt" | byt [options]
   byt eval [options]
+  byt serve [options]
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)

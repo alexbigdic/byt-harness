@@ -144,3 +144,5 @@ PLAN.md
   事件流与聚合结果、权限/会话/trace 注入、包 exports 与 `.d.ts`；95 个测试
 - [x] M6 MCP 工具接入 —— 2026-12-10：stdio JSON-RPC client、initialize/tools/list/tools/call、
   MCP tool 适配器、`--mcp`/`--mcp-config`、生命周期清理；102 个测试
+- [x] M7 HTTP API 与 Web UI —— 2026-12-10：`byt serve`、health/sessions/run SSE API、
+  最小浏览器 UI、回环绑定与安全默认值；104 个测试

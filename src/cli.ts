@@ -25,11 +25,13 @@ import { McpManager } from "./mcp/manager.js";
 import { createDefaultRegistry } from "./tools/index.js";
 import { registerToolPlugins } from "./tools/plugin.js";
 import { ToolRegistry } from "./tools/registry.js";
+import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "eval") return evalMain(argv.slice(1));
+  if (argv[0] === "serve") return serveMain(argv.slice(1));
   const parsed = parseArgs(argv);
   if (parsed.kind === "error") {
     process.stderr.write(`byt: ${parsed.message}\nTry 'byt --help'.\n`);

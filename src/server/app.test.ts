@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { test } from "node:test";
+import { Harness } from "../harness.js";
+import { SessionStore } from "../session/store.js";
+import { createTempWorkspace, ScriptedProvider } from "../test-helpers.js";
+import { createBytServer } from "./app.js";
+
+test("HTTP server exposes health, UI, and an SSE run", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new ScriptedProvider([
+      [
+        { type: "text_delta", text: "hello " },
+        { type: "text_delta", text: "web" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.status, 200);
+    const healthBody = (await health.json()) as { ok: boolean; mode: string };
+    assert.equal(healthBody.ok, true);
+    assert.equal(healthBody.mode, "read-only");
+
+    const html = await (await fetch(`${base}/`)).text();
+    assert.match(html, /id="send"/);
+    assert.match(html, /byt/);
+
+    const run = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "hi" }),
+    });
+    assert.equal(run.status, 200);
+    assert.match(run.headers.get("content-type") ?? "", /text\/event-stream/);
+    const body = await run.text();
+    assert.match(body, /event: meta/);
+    assert.match(body, /"text":"hello "/);
+    assert.match(body, /event: done/);
+    const metaLine = body.split("\n").find((line) => line.startsWith("data: ") && line.includes('"session"'));
+    assert.ok(metaLine);
+    const meta = JSON.parse(metaLine.slice(6)) as { session: string };
+    assert.ok(meta.session);
+
+    const list = (await (await fetch(`${base}/api/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+    assert.equal(list.sessions.length, 1);
+    assert.equal(list.sessions[0]?.id, meta.session);
+
+    const detail = (await (await fetch(`${base}/api/sessions/${meta.session}`)).json()) as {
+      messages: Array<{ role: string; content: string | null }>;
+    };
+    assert.ok(detail.messages.some((message) => message.role === "assistant" && message.content === "hello web"));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
+
+test("HTTP server rejects empty prompts", async () => {
+  const workspace = await createTempWorkspace();
+  const harness = new Harness({
+    provider: new ScriptedProvider([[]]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+  });
+  const server = createBytServer({ harness, sessionStore: null });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "" }),
+    });
+    assert.equal(response.status, 400);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+  }
+});
