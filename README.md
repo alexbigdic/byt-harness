@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.7 XLSX 写入已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.8 DOCX 写入已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 135 个测试
+pnpm test        # 138 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -198,10 +198,11 @@ echo "say hi" | pnpm byt
 
 ## 工具与权限
 
-内置工具：`read_file`、`write_file`、`write_xlsx`、`edit_file`、`list_dir`、`glob`、
-`grep`、`run_command`、`todo_write`、`subagent`。所有路径都被限制在工作区内
-（含 symlink 解析）。`write_xlsx` 用行/列数据直接生成单工作表 Excel，字符串按字面写入，
-不会变成公式；写入前走正常审批。
+内置工具：`read_file`、`write_file`、`write_docx`、`write_xlsx`、`edit_file`、
+`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`。所有路径都被限制在
+工作区内（含 symlink 解析）。`write_docx` 用纯文本生成简单 Word（每行一个段落）；
+`write_xlsx` 用行/列数据生成单工作表 Excel，字符串按字面写入，不会变成公式；
+两者写入前都走正常审批。
 
 默认权限为 `ask`：只读工具直接执行，写文件/跑命令会在终端询问
 `[y]es / [a]lways / [N]o`。`a` 只记住当前会话中的同一个操作。
@@ -322,10 +323,10 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 22 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
-多文件平均函数修复、缓存恢复、日志汇总，以及 DOCX/XLSX/PPTX 读取和 XLSX 创建。2026-12-11
-基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：22/22 通过，379,638 tokens，327.4s
-（seatbelt 沙箱下）。
+当前 23 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+多文件平均函数修复、缓存恢复、日志汇总，以及 DOCX/XLSX/PPTX 读取、DOCX/XLSX 创建。
+2026-12-11 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：23/23 通过，
+362,850 tokens，360.3s（seatbelt 沙箱下）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。
