@@ -1,0 +1,7 @@
+order_id,region,amount,status
+1001,North,120.00,paid
+1002,South,80.00,paid
+1003,North,50.00,refunded
+1001,North,120.00,paid
+1005,East,30.00,paid
+1006,West,40.00,cancelled

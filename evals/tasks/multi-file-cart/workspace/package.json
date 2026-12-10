@@ -1,0 +1,5 @@
+{
+  "name": "multi-file-cart",
+  "private": true,
+  "scripts": { "test": "node test.js" }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "cache-eval",
+  "private": true,
+  "scripts": {
+    "test": "node cache.test.js"
+  }
+}

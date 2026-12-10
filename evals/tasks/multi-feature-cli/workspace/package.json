@@ -1,0 +1,7 @@
+{
+  "name": "task-cli-eval",
+  "private": true,
+  "scripts": {
+    "test": "node test.js"
+  }
+}
