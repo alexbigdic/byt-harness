@@ -168,3 +168,6 @@ PLAN.md
 - [x] M10.1 交互式终端 —— 2026-12-10：无 prompt 时进入 chat；`/help`、`/new`、
   `/session`、`/sessions`、`/exit`；复用 Harness、工具审批与会话；交互审批共用 readline。
   112 个测试；手动 pty 验证读工具、写工具审批、多轮会话。
+- [x] M10.2 全屏 TUI —— 2026-12-10：Ink 8 + React 19；`byt --tui`；固定头部/状态栏、
+  流式回答、工具卡片、输入历史、PgUp/PgDn 滚动；审批 y/a/n；Ctrl+C 取消/退出；
+  `--tui` 与 print/json/replay 互斥。113 个测试；pty 验证 `/help`、`/exit`、流式回答和写审批。

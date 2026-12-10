@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M9.2 CI/打包 smoke 与 M9.3 HTTP 鉴权已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M10.2 全屏 TUI 已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 112 个测试
+pnpm test        # 113 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -140,6 +140,17 @@ byt> /exit
 
 聊天命令：`/help`、`/new`、`/session`、`/sessions`、`/exit`。它复用同一条
 `Harness`、工具、权限审批和会话持久化；工具审批会直接使用当前聊天输入。
+
+全屏 TUI（Ink）：
+
+```bash
+pnpm byt --tui
+pnpm byt --tui --resume <session-id>
+```
+
+TUI 有固定头部和状态栏、流式回答、工具调用卡片、输入历史、PgUp/PgDn 滚动；
+审批直接在当前界面按 `y` / `a` / `n`；运行中 Ctrl+C 取消当前轮，空闲时退出。
+`--tui` 不能与 `--print` / `--json` / `--replay` 组合。
 
 单次执行：
 

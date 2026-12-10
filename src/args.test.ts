@@ -128,6 +128,18 @@ test("parses session, context, and replay options", () => {
   assert.deepEqual(replay, { kind: "replay", file: "trace.jsonl" });
 });
 
+test("parses tui mode", () => {
+  const tui = parseArgs(["--tui", "hi"]);
+  assert.equal(tui.kind, "run");
+  if (tui.kind === "run") {
+    assert.equal(tui.tui, true);
+    assert.equal(tui.prompt, "hi");
+  }
+  assert.equal(parseArgs(["--tui", "--print", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--tui", "--json", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--tui", "--replay", "trace.jsonl"]).kind, "error");
+});
+
 test("parses plan and json modes", () => {
   const plan = parseArgs(["--plan", "hi"]);
   assert.equal(plan.kind, "run");

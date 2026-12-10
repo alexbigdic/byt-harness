@@ -1,0 +1,484 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Box, Text, render, useApp, useInput, useStdout } from "ink";
+import type { AgentEvent } from "./agent/loop.js";
+import type { Harness } from "./harness.js";
+import type { Approval, PermissionRequest } from "./permissions.js";
+import type { ChatMessage, Usage } from "./providers/types.js";
+import type { SessionStore } from "./session/store.js";
+
+export interface TuiOptions {
+  harness: Harness;
+  sessionId?: string;
+  history: ChatMessage[];
+  sessionStore: SessionStore | null;
+  approvalState: {
+    controller: AbortController;
+    ask?: (request: PermissionRequest) => Promise<Approval>;
+  };
+  initialPrompt?: string;
+}
+
+type EntryKind = "user" | "assistant" | "tool" | "error" | "info";
+
+interface Entry {
+  id: number;
+  kind: EntryKind;
+  text: string;
+}
+
+const MAX_ENTRIES = 80;
+
+export async function runTui(options: TuiOptions): Promise<number> {
+  const app = render(<TuiApp {...options} />, { exitOnCtrlC: false, maxFps: 30 });
+  await app.waitUntilExit();
+  return 0;
+}
+
+function TuiApp({
+  harness,
+  sessionId: initialSessionId,
+  history: initialHistory,
+  sessionStore,
+  approvalState,
+  initialPrompt,
+}: TuiOptions): React.ReactElement {
+  const { exit } = useApp();
+  const { stdout } = useStdout();
+  const out = stdout as NodeJS.WriteStream;
+  const [size, setSize] = useState(() => ({
+    columns: out.columns ?? 80,
+    rows: out.rows ?? 24,
+  }));
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [streaming, setStreaming] = useState("");
+  const [input, setInput] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("ready");
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [sessionId, setSessionId] = useState(initialSessionId);
+  const [approval, setApproval] = useState<PermissionRequest | null>(null);
+  const [scrollOffset, setScrollOffset] = useState(0);
+
+  const nextId = useRef(1);
+  const inputRef = useRef("");
+  const cursorRef = useRef(0);
+  const busyRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const approvalResolve = useRef<((approval: Approval) => void) | null>(null);
+  const sessionRef = useRef(initialSessionId);
+  const messagesRef = useRef<ChatMessage[]>(initialHistory);
+  const inputHistory = useRef<string[]>([]);
+  const historyIndex = useRef(0);
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (!out.isTTY) return;
+    out.write("\x1b[?1049h\x1b[H");
+    return () => {
+      out.write("\x1b[?1049l");
+    };
+  }, [out]);
+
+  useEffect(() => {
+    const onResize = (): void => {
+      setSize({ columns: out.columns ?? 80, rows: out.rows ?? 24 });
+    };
+    out.on("resize", onResize);
+    return () => {
+      out.off("resize", onResize);
+    };
+  }, [out]);
+
+  useEffect(() => {
+    approvalState.ask = (request) =>
+      new Promise<Approval>((resolve) => {
+        approvalResolve.current = resolve;
+        setApproval(request);
+        setStatus("approval required");
+      });
+    return () => {
+      approvalState.ask = undefined;
+      approvalResolve.current?.("deny");
+      approvalResolve.current = null;
+      abortRef.current?.abort();
+    };
+  }, [approvalState]);
+
+  function setEditor(value: string, position = cursorRef.current): void {
+    const next = Math.max(0, Math.min(value.length, position));
+    inputRef.current = value;
+    cursorRef.current = next;
+    setInput(value);
+    setCursor(next);
+  }
+
+  function addEntry(kind: EntryKind, text: string): void {
+    const id = nextId.current;
+    nextId.current += 1;
+    setEntries((previous) => [...previous, { id, kind, text }].slice(-MAX_ENTRIES));
+    setScrollOffset(0);
+  }
+
+  function completeApproval(decision: Approval): void {
+    const resolve = approvalResolve.current;
+    approvalResolve.current = null;
+    setApproval(null);
+    setStatus(decision === "deny" ? "denied" : "approved");
+    resolve?.(decision);
+  }
+
+  async function submitPrompt(raw: string): Promise<void> {
+    const prompt = raw.trim();
+    if (prompt === "" || busyRef.current || approval) return;
+    if (prompt.startsWith("/")) {
+      try {
+        await runCommand(prompt);
+      } catch (error) {
+        addEntry("error", error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+
+    addEntry("user", prompt);
+    inputHistory.current = [...inputHistory.current, prompt].slice(-50);
+    historyIndex.current = inputHistory.current.length;
+    setEditor("", 0);
+    busyRef.current = true;
+    setBusy(true);
+    setStatus("thinking…");
+    setStreaming("");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let text = "";
+    let failed = false;
+
+    try {
+      for await (const event of harness.stream(prompt, {
+        signal: controller.signal,
+        ...(sessionRef.current
+          ? { sessionId: sessionRef.current }
+          : { history: messagesRef.current }),
+      })) {
+        handleEvent(event);
+        if (event.type === "done") messagesRef.current = event.messages;
+        if (event.type === "text_delta") text += event.text;
+      }
+    } catch (error) {
+      failed = true;
+      if (error instanceof Error && error.name === "AbortError") {
+        addEntry("info", "aborted");
+      } else {
+        addEntry("error", error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (text.trim() !== "") addEntry("assistant", text.trim());
+      if (!failed && text.trim() === "") setStatus("ready");
+      setStreaming("");
+      busyRef.current = false;
+      setBusy(false);
+      abortRef.current = null;
+      if (!failed) setStatus("ready");
+    }
+  }
+
+  function handleEvent(event: AgentEvent): void {
+    switch (event.type) {
+      case "text_delta":
+        setStreaming((previous) => previous + event.text);
+        break;
+      case "tool_start":
+        addEntry("tool", `→ ${event.name} ${summarizeInput(event.input)}`);
+        setStatus(`tool: ${event.name}`);
+        break;
+      case "tool_decision":
+        if (!event.decision.allowed) {
+          addEntry("error", `✗ ${event.name}: ${event.decision.reason}`);
+        }
+        break;
+      case "tool_result":
+        if (!event.ok) {
+          addEntry("error", `✗ ${event.name}: ${firstLine(event.content, 240)}`);
+        } else if (event.content.trim() !== "") {
+          addEntry("tool", `  ↳ ${firstLine(event.content, 320)}`);
+        }
+        break;
+      case "usage":
+        setUsage((previous) => addUsage(previous, event.usage));
+        break;
+      case "context_compact":
+        addEntry("info", `context compacted ${event.beforeTokens} → ${event.afterTokens} tokens`);
+        break;
+      case "turn":
+        setStatus(`turn ${event.index}`);
+        break;
+      case "error":
+        addEntry("error", event.error.message);
+        break;
+      case "done":
+        break;
+    }
+  }
+
+  async function runCommand(command: string): Promise<void> {
+    const name = command.split(/\s+/, 1)[0]?.toLowerCase() ?? command;
+    switch (name) {
+      case "/exit":
+      case "/quit":
+        exit();
+        return;
+      case "/clear":
+        setEntries([]);
+        setScrollOffset(0);
+        return;
+      case "/help":
+        addEntry(
+          "info",
+          "/help · /clear · /new · /session · /sessions · /exit\n" +
+            "Enter send · ↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
+        );
+        return;
+      case "/session":
+        addEntry("info", `session ${sessionId ?? "ephemeral"} · ${harness.model} · ${harness.workspace.root}`);
+        return;
+      case "/sessions": {
+        if (!sessionStore) {
+          addEntry("info", "sessions are disabled (--no-session)");
+          return;
+        }
+        const sessions = await sessionStore.list();
+        addEntry(
+          "info",
+          sessions.length === 0
+            ? "no sessions"
+            : sessions
+                .slice(0, 10)
+                .map((meta) => `${meta.id.slice(0, 8)}  ${meta.title}`)
+                .join("\n"),
+        );
+        return;
+      }
+      case "/new": {
+        if (!harness.sessionStore) {
+          addEntry("info", "sessions are disabled (--no-session)");
+          return;
+        }
+        const id = await harness.createSession("tui chat");
+        sessionRef.current = id;
+        setSessionId(id);
+        messagesRef.current = [];
+        setEntries([{ id: nextId.current++, kind: "info", text: `new session ${id}` }]);
+        setUsage(null);
+        return;
+      }
+      default:
+        addEntry("error", `unknown command: ${name} (try /help)`);
+    }
+  }
+
+  function insertText(value: string): void {
+    if (value === "") return;
+    const position = cursorRef.current;
+    const current = inputRef.current;
+    setEditor(current.slice(0, position) + value + current.slice(position), position + value.length);
+  }
+
+  function deleteBackward(): void {
+    const position = cursorRef.current;
+    if (position === 0) return;
+    const current = inputRef.current;
+    setEditor(current.slice(0, position - 1) + current.slice(position), position - 1);
+  }
+
+  function deleteForward(): void {
+    const position = cursorRef.current;
+    const current = inputRef.current;
+    setEditor(current.slice(0, position) + current.slice(position + 1), position);
+  }
+
+  useInput((value, key) => {
+    if (approval) {
+      if (value === "y" || value === "Y") completeApproval("allow");
+      else if (value === "a" || value === "A") completeApproval("always");
+      else if (value === "n" || value === "N" || key.escape) completeApproval("deny");
+      else if (key.ctrl && value === "c") completeApproval("deny");
+      return;
+    }
+
+    if (busy) {
+      if (key.ctrl && value === "c") {
+        setStatus("cancelling…");
+        abortRef.current?.abort();
+      }
+      return;
+    }
+
+    if (key.ctrl && value === "c") {
+      exit();
+      return;
+    }
+    if (key.ctrl && value === "l") {
+      setEntries([]);
+      setScrollOffset(0);
+      return;
+    }
+    if (key.pageUp) {
+      setScrollOffset((previous) => previous + 4);
+      return;
+    }
+    if (key.pageDown) {
+      setScrollOffset((previous) => Math.max(0, previous - 4));
+      return;
+    }
+    if (value.includes("\r") || value.includes("\n")) {
+      const lines = `${inputRef.current}${value}`.split(/\r\n|\r|\n/);
+      setEditor("", 0);
+      for (const line of lines) {
+        if (line.trim() !== "") void submitPrompt(line);
+      }
+      return;
+    }
+    if (key.return) {
+      void submitPrompt(inputRef.current);
+      return;
+    }
+    if (key.upArrow) {
+      if (inputHistory.current.length === 0) return;
+      historyIndex.current = Math.max(0, historyIndex.current - 1);
+      const value = inputHistory.current[historyIndex.current] ?? inputRef.current;
+      setEditor(value, value.length);
+      return;
+    }
+    if (key.downArrow) {
+      if (inputHistory.current.length === 0) return;
+      historyIndex.current = Math.min(inputHistory.current.length, historyIndex.current + 1);
+      const value = inputHistory.current[historyIndex.current] ?? "";
+      setEditor(value, value.length);
+      return;
+    }
+    if (key.leftArrow) {
+      setEditor(inputRef.current, cursorRef.current - 1);
+      return;
+    }
+    if (key.rightArrow) {
+      setEditor(inputRef.current, cursorRef.current + 1);
+      return;
+    }
+    if (key.backspace) {
+      deleteBackward();
+      return;
+    }
+    if (key.delete) {
+      deleteForward();
+      return;
+    }
+    if (!key.ctrl && !key.meta && !key.escape && !key.tab) insertText(value);
+  });
+
+  useEffect(() => {
+    if (!initialPrompt || startedRef.current) return;
+    startedRef.current = true;
+    void submitPrompt(initialPrompt);
+  }, []);
+
+  const columns = Math.max(40, size.columns);
+  const rows = Math.max(16, size.rows);
+  const bodyHeight = Math.max(6, rows - 8);
+  const visibleCount = Math.max(3, Math.floor(bodyHeight / 2));
+  const start = Math.max(0, entries.length - visibleCount - scrollOffset);
+  const visible = entries.slice(start, start + visibleCount);
+  const usageText = usage
+    ? `${usage.promptTokens} in / ${usage.completionTokens} out`
+    : "no tokens yet";
+  const hint = approval
+    ? "y allow · a always · n deny"
+    : busy
+      ? "Ctrl+C cancel"
+      : "Enter send · ↑↓ history · PgUp/PgDn scroll · /help";
+  const statusText = clip(
+    `${status} · session ${sessionId?.slice(0, 8) ?? "ephemeral"} · ${usageText} · ${hint}`,
+    columns - 2,
+  );
+
+  return (
+    <Box flexDirection="column" width={columns} height={rows}>
+      <Box borderStyle="round" borderColor="cyan" paddingX={1} height={3}>
+        <Text wrap="truncate-end">
+          <Text bold color="cyan">byt-harness</Text>
+          <Text dimColor> · {harness.model} · {harness.permissionMode} · {harness.workspace.root}</Text>
+        </Text>
+      </Box>
+
+      <Box flexDirection="column" height={bodyHeight} overflow="hidden" justifyContent="flex-end" paddingX={1}>
+        {entries.length === 0 && streaming === "" ? (
+          <Text dimColor>Type a message. The agent can read files, search, run commands and edit with approval.</Text>
+        ) : null}
+        {visible.map((entry) => (
+          <EntryView key={entry.id} entry={entry} />
+        ))}
+        {streaming !== "" ? <Text color="green">{streaming}</Text> : null}
+      </Box>
+
+      <Box borderStyle="round" borderColor={approval ? "yellow" : busy ? "gray" : "cyan"} paddingX={1} height={4} flexDirection="column">
+        {approval ? (
+          <>
+            <Text color="yellow" wrap="truncate-end">? {approval.tool}: {firstLine(approval.summary, columns - 6)}</Text>
+            <Text dimColor>[y] allow once · [a] always this session · [n] deny</Text>
+          </>
+        ) : (
+          <>
+            <Text wrap="wrap">
+              <Text color={busy ? "gray" : "green"}>{busy ? "… " : "› "}</Text>
+              {input.slice(0, cursor)}
+              <Text inverse>{input[cursor] ?? " "}</Text>
+              {input.slice(cursor + 1)}
+            </Text>
+            <Text dimColor>{busy ? "working…" : "Enter to send"}</Text>
+          </>
+        )}
+      </Box>
+
+      <Box paddingX={1}>
+        <Text dimColor wrap="truncate-end">{statusText}</Text>
+      </Box>
+    </Box>
+  );
+}
+
+function EntryView({ entry }: { entry: Entry }): React.ReactElement {
+  switch (entry.kind) {
+    case "user":
+      return <Text color="cyan" bold>› {entry.text}</Text>;
+    case "assistant":
+      return <Text>{entry.text}</Text>;
+    case "tool":
+      return <Text dimColor>{entry.text}</Text>;
+    case "error":
+      return <Text color="red">{entry.text}</Text>;
+    case "info":
+      return <Text dimColor>{entry.text}</Text>;
+  }
+}
+
+function summarizeInput(input: unknown): string {
+  const text = typeof input === "string" ? input : JSON.stringify(input);
+  return firstLine(text, 160);
+}
+
+function firstLine(text: string, max: number): string {
+  const line = text.split("\n")[0] ?? "";
+  return clip(line, max);
+}
+
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function addUsage(previous: Usage | null, usage: Usage): Usage {
+  if (!previous) return usage;
+  return {
+    promptTokens: previous.promptTokens + usage.promptTokens,
+    completionTokens: previous.completionTokens + usage.completionTokens,
+    totalTokens: previous.totalTokens + usage.totalTokens,
+  };
+}

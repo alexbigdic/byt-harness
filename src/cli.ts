@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { chatMain } from "./chat.js";
+import { runTui } from "./tui.js";
 import { HELP, parseArgs } from "./args.js";
 import { evalMain } from "./eval/cli.js";
 import {
@@ -71,9 +72,15 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const stdinIsTTY = process.stdin.isTTY === true;
-  const chatMode = parsed.prompt === undefined && stdinIsTTY && !parsed.print && !parsed.json;
+  const tuiMode = parsed.tui;
+  const chatMode =
+    parsed.prompt === undefined && stdinIsTTY && !parsed.print && !parsed.json && !tuiMode;
+  if (tuiMode && (!stdinIsTTY || process.stdout.isTTY !== true)) {
+    process.stderr.write("byt: --tui requires a TTY.\n");
+    return 2;
+  }
   const prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
-  if (!chatMode && (prompt === undefined || prompt.trim() === "")) {
+  if (!chatMode && !tuiMode && (prompt === undefined || prompt.trim() === "")) {
     process.stderr.write("byt: no prompt given.\nTry 'byt \"say hi\"' or 'byt --help'.\n");
     return 2;
   }
@@ -114,7 +121,7 @@ async function main(argv: string[]): Promise<number> {
         const meta = await sessionStore.create({
           workspace: workspace.root,
           model: config.model,
-          title: prompt ?? "interactive chat",
+          title: prompt ?? (tuiMode ? "interactive tui" : "interactive chat"),
         });
         sessionId = meta.id;
       }
@@ -151,7 +158,7 @@ async function main(argv: string[]): Promise<number> {
       const servers = resolveMcpServers(parsed.mcp, parsed.mcpConfig);
       mcpManager = await McpManager.start(servers);
       for (const tool of mcpManager.tools) registry.register(tool);
-      if (interactive) {
+      if (interactive && !tuiMode) {
         process.stderr.write(`mcp: ${mcpManager.servers.join(", ")}\n`);
       }
     } catch (error) {
@@ -191,15 +198,46 @@ async function main(argv: string[]): Promise<number> {
     prompt: prompt ?? "",
     session: sessionId,
   });
-  if (interactive && sessionId) {
+  if (interactive && !tuiMode && sessionId) {
     process.stderr.write(`session ${sessionId}${resumed ? " (resumed)" : ""}\n`);
   }
-  const removeSigint = installSigint(controller, interactive);
+  const removeSigint = tuiMode ? (): void => {} : installSigint(controller, interactive);
 
   const systemPrompt =
     config.systemPrompt === DEFAULT_SYSTEM_PROMPT
       ? buildSystemPrompt({ workspace: workspace.root, mode })
       : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
+
+  if (tuiMode) {
+    const tuiHarness = new Harness({
+      provider,
+      model: config.model,
+      workspace,
+      registry,
+      permission: gate,
+      systemPrompt,
+      sessionStore: sessionStore ?? null,
+      contextWindow: parsed.contextWindow ?? config.contextWindow,
+      maxTurns: parsed.maxTurns,
+      maxTokens: config.maxTokens,
+      temperature: config.temperature,
+      trace,
+    });
+    try {
+      return await runTui({
+        harness: tuiHarness,
+        sessionId,
+        history,
+        sessionStore: sessionStore ?? null,
+        approvalState,
+        initialPrompt: prompt,
+      });
+    } finally {
+      removeSigint();
+      await mcpManager?.close();
+      trace?.write({ type: "run_end", code: 0 });
+    }
+  }
 
   if (chatMode) {
     const chatHarness = new Harness({

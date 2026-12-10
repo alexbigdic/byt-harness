@@ -6,6 +6,7 @@ export const HELP = `byt — a minimal agent harness
 Usage:
   byt [options] <prompt>
   byt [options]                 Interactive chat (TTY, no prompt)
+  byt --tui [options]           Full-screen TUI
   echo "prompt" | byt [options]
   byt eval [options]
   byt serve [options]
@@ -36,6 +37,7 @@ Options:
       --json               Machine-readable JSON result (implies print mode)
       --no-sandbox         Disable the OS command sandbox (dangerous)
   -p, --print              Print mode (no interactive chrome, no prompts)
+      --tui                Full-screen terminal UI (TTY)
   -h, --help               Show this help
   -v, --version            Show version
 
@@ -63,6 +65,7 @@ export interface RunArgs {
   noSession: boolean;
   contextWindow?: number;
   json: boolean;
+  tui: boolean;
   plugins: string[];
   mcp: string[];
   mcpConfig?: string;
@@ -91,6 +94,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let contextWindow: number | undefined;
   let replay: string | undefined;
   let json = false;
+  let tui = false;
   const plugins: string[] = [];
   const mcp: string[] = [];
   let mcpConfig: string | undefined;
@@ -129,6 +133,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "-p":
       case "--print":
         print = true;
+        break;
+      case "--tui":
+        tui = true;
         break;
       case "-m":
       case "--model": {
@@ -293,6 +300,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (noSession && (resume !== undefined || continueSession)) {
     return { kind: "error", message: "--no-session cannot be combined with --resume or --continue" };
   }
+  if (tui && (print || json)) {
+    return { kind: "error", message: "--tui cannot be combined with --print or --json" };
+  }
+  if (tui && replay !== undefined) {
+    return { kind: "error", message: "--tui cannot be combined with --replay" };
+  }
   if (replay !== undefined) {
     if (positionals.length > 0 || resume !== undefined || continueSession) {
       return { kind: "error", message: "--replay cannot be combined with a prompt, --resume, or --continue" };
@@ -316,6 +329,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     noSession,
     contextWindow,
     json,
+    tui,
     plugins,
     mcp,
     mcpConfig,

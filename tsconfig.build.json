@@ -3,7 +3,12 @@
   "compilerOptions": {
     "noEmit": false,
     "declaration": true,
-    "declarationMap": true
+    "declarationMap": true,
+    "jsx": "react-jsx"
   },
-  "exclude": ["src/**/*.test.ts", "src/test-helpers.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/test-helpers.ts",
+    "src/**/*.test.tsx"
+  ]
 }
