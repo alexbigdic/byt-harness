@@ -101,30 +101,30 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 
 ```
 src/
-  cli.ts
-  config.ts
+  cli.ts, harness.ts, chat.ts, tui.tsx, config.ts, args.ts
   agent/{loop,prompt}.ts
   context/{tokens,compact}.ts
   providers/{types,openai,sse}.ts
-  tools/{registry,fs,shell,search,todo,plugin,subagent}.ts
-  eval/{runner,cli}.ts
-  permissions.ts
+  tools/{registry,fs,search,shell,todo,plugin,subagent,docx,office,pptx,artifact}.ts
+  office/{zip,docx,xlsx,pptx,pdf,*-write}.ts
   session/{store,history,replay}.ts
-  trace.ts
-  util/
+  eval/{runner,cli}.ts
+  server/{app,cli,web}.ts
+  mcp/{client,manager,server,config}.ts
+  permissions.ts, sandbox.ts, workspace.ts, trace.ts, doctor.ts, init.ts
 evals/tasks/<name>/{task.md,setup.sh,verify.sh}
 PLAN.md
 ```
 
-## 6. 待确认决策
+## 6. 已确认决策
 
-| # | 决策 | 推荐 |
+| # | 决策 | 结论 |
 |---|---|---|
-| D1 | 语言/运行时 | TypeScript + Node（本机已具备） |
-| D2 | 首个 provider | OpenAI-compatible |
-| D3 | 产品形态 | CLI（库化留到 M4） |
+| D1 | 语言/运行时 | TypeScript + Node 22+ |
+| D2 | provider | OpenAI-compatible 优先 |
+| D3 | 产品形态 | CLI + TUI + 本地 HTTP/Web + 可嵌入库 |
 | D4 | 默认权限 | `ask` |
-| D5 | 是否发布 npm | 先私有，不发布 |
+| D5 | 是否发布 npm | 暂不发布，先打磨 |
 
 ## 7. 风险
 
