@@ -260,7 +260,7 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 
 当前 8 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复。2026-12-10 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：
-8/8 通过，103,305 tokens，114.9s。
+8/8 通过，96,437 tokens，116.8s（seatbelt 沙箱下）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。
