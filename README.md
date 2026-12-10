@@ -132,5 +132,9 @@ export function createTools({ z, defineTool }) {
 export BYT_API_KEY=...
 pnpm eval                         # 全部任务，通过率/token/轮数报表
 pnpm eval --task fix-add          # 单个任务
-pnpm eval --json                  # 机器可读报告
+pnpm eval --repeat 3              # 重复 3 次，输出每任务通过率/平均 token/轮数
+pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs + aggregate）
 ```
+
+OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
+发送 `x-opencode-session` 路由头。

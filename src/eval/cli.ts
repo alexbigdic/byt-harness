@@ -15,6 +15,7 @@ Options:
       --base-url <url>     OpenAI-compatible API base URL
       --api-key <key>      API key (prefer BYT_API_KEY)
       --max-turns <n>      Maximum model turns per task (default 30)
+      --repeat <n>         Run the whole suite n times (default 1)
       --json               Emit the report as JSON
   -h, --help               Show this help
 `;
@@ -24,6 +25,7 @@ export async function evalMain(argv: string[]): Promise<number> {
   const selected: string[] = [];
   let json = false;
   let maxTurns = 30;
+  let repeat = 1;
   const overrides: ConfigOverrides = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -74,6 +76,14 @@ export async function evalMain(argv: string[]): Promise<number> {
         maxTurns = Number(value);
         break;
       }
+      case "--repeat": {
+        const value = take();
+        if (!value || !/^\d+$/.test(value) || Number(value) <= 0) {
+          return evalError("--repeat requires a positive integer");
+        }
+        repeat = Number(value);
+        break;
+      }
       case "--json":
         json = true;
         break;
@@ -106,25 +116,39 @@ export async function evalMain(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const provider = new OpenAIProvider({
-    baseUrl: config.baseUrl,
-    apiKey: config.apiKey,
-    extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
-  });
-  const report = await runEvalSuite(tasks, {
-    provider,
-    model: config.model,
-    maxTurns,
-    maxTokens: config.maxTokens,
-    temperature: config.temperature,
-    contextWindow: config.contextWindow,
-  });
-  if (json) {
-    process.stdout.write(`${JSON.stringify(report)}\n`);
-  } else {
-    printReport(report);
+  const reports: EvalReport[] = [];
+  for (let i = 0; i < repeat; i += 1) {
+    const provider = new OpenAIProvider({
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
+    });
+    reports.push(await runEvalSuite(tasks, {
+      provider,
+      model: config.model,
+      maxTurns,
+      maxTokens: config.maxTokens,
+      temperature: config.temperature,
+      contextWindow: config.contextWindow,
+    }));
   }
-  return report.passed === report.total ? 0 : 1;
+
+  if (json) {
+    if (repeat === 1) {
+      process.stdout.write(`${JSON.stringify(reports[0])}\n`);
+    } else {
+      process.stdout.write(`${JSON.stringify({
+        repeat,
+        runs: reports,
+        aggregate: aggregateReports(reports),
+      })}\n`);
+    }
+  } else if (repeat === 1) {
+    printReport(reports[0]!);
+  } else {
+    printRepeatReport(reports);
+  }
+  return reports.every((report) => report.passed === report.total) ? 0 : 1;
 }
 
 function printReport(report: EvalReport): void {
@@ -148,4 +172,60 @@ function printReport(report: EvalReport): void {
 function evalError(message: string): number {
   process.stderr.write(`byt eval: ${message}\nTry 'byt eval --help'.\n`);
   return 2;
+}
+
+interface AggregateTask {
+  name: string;
+  runs: number;
+  passes: number;
+  passRate: number;
+  avgTurns: number;
+  avgTokens: number;
+  avgDurationMs: number;
+}
+
+function aggregateReports(reports: EvalReport[]): {
+  passed: number;
+  total: number;
+  tasks: AggregateTask[];
+} {
+  const names = reports[0]?.tasks.map((task) => task.name) ?? [];
+  const tasks = names.map((name) => {
+    const attempts = reports.flatMap((report) => report.tasks.filter((task) => task.name === name));
+    const runs = attempts.length;
+    const passes = attempts.filter((task) => task.passed).length;
+    return {
+      name,
+      runs,
+      passes,
+      passRate: runs === 0 ? 0 : passes / runs,
+      avgTurns: average(attempts.map((task) => task.turns)),
+      avgTokens: average(attempts.map((task) => task.usage.totalTokens)),
+      avgDurationMs: average(attempts.map((task) => task.durationMs)),
+    };
+  });
+  return {
+    passed: reports.reduce((sum, report) => sum + report.passed, 0),
+    total: reports.reduce((sum, report) => sum + report.total, 0),
+    tasks,
+  };
+}
+
+function average(values: number[]): number {
+  if (values.length === 0) return 0;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+}
+
+function printRepeatReport(reports: EvalReport[]): void {
+  const aggregate = aggregateReports(reports);
+  for (const task of aggregate.tasks) {
+    process.stdout.write(
+      `${task.passes}/${task.runs} ${task.name}  ` +
+        `avg ${task.avgTurns} turns  ${task.avgTokens} tokens  ${(task.avgDurationMs / 1000).toFixed(1)}s\n`,
+    );
+  }
+  const percent = aggregate.total === 0 ? 0 : Math.round((aggregate.passed / aggregate.total) * 100);
+  process.stdout.write(
+    `\n${aggregate.passed}/${aggregate.total} attempts passed (${percent}%) over ${reports.length} run(s)\n`,
+  );
 }
