@@ -180,6 +180,8 @@ PLAN.md
 - [x] M12.2 办公文档评测 —— 2026-12-11：新增 DOCX 文本还原、XLSX 分数汇总两个任务，
   共 20 个；DeepSeek V4.1 Flash 20/20 单轮 302,498 tokens / 250.6s。
   两个任务均验证 `read_file` 的 Office 提取路径。
+- [x] M12.3 PPTX 评测 —— 2026-12-11：新增 PPTX 大纲提取，共 21 个；全量 21/21
+  单轮 363,278 tokens / 342.4s。
 - [x] M13.1 Provider 可靠性 —— 2026-12-11：429/5xx/初始网络错误指数退避，
   尊重 `Retry-After`，最多 2 次；流式输出后不重放；新增 3 个测试（共 121 个）。
 - [x] M13.2 Office 文档读取 —— 2026-12-11：`read_file` 直接解析 `.docx` 段落和
@@ -188,3 +190,6 @@ PLAN.md
 - [x] M13.3 环境自检 —— 2026-12-11：新增 `byt doctor`，检查 Node >=22.6、配置权限、
   API key、工作区、会话目录和沙箱；`--workspace` 可指定目录；2 个测试（共 126 个）。
   不再需要靠一次失败请求判断配置是否可用。
+- [x] M13.4 项目上下文与 PPTX —— 2026-12-11：自动读取根目录 `AGENTS.md`/`CLAUDE.md`
+  加入 system prompt（16 KiB 上限）；`read_file` 支持 PPTX 按页提取；2 个 prompt 测试
+  + 1 个 PPTX 测试（共 129 个）。

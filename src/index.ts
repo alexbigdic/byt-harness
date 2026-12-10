@@ -6,7 +6,7 @@ export {
   type HarnessRunResult,
 } from "./harness.js";
 export { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
-export { buildSystemPrompt } from "./agent/prompt.js";
+export { buildSystemPrompt, loadProjectInstructions } from "./agent/prompt.js";
 export {
   ConfigError,
   DEFAULT_BASE_URL,

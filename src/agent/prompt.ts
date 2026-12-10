@@ -1,9 +1,40 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PermissionMode } from "../permissions.js";
+
+const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+const MAX_PROJECT_INSTRUCTIONS = 16 * 1024;
+
+export interface ProjectInstructions {
+  file: string;
+  content: string;
+}
+
+/** Read the first root-level project instruction file, if present. */
+export function loadProjectInstructions(workspace: string): ProjectInstructions | undefined {
+  for (const file of PROJECT_INSTRUCTION_FILES) {
+    try {
+      const content = readFileSync(join(workspace, file), "utf8").trim();
+      if (!content) continue;
+      return {
+        file,
+        content:
+          content.length > MAX_PROJECT_INSTRUCTIONS
+            ? `${content.slice(0, MAX_PROJECT_INSTRUCTIONS)}\n[project instructions truncated]`
+            : content,
+      };
+    } catch {
+      // Try the next conventional file.
+    }
+  }
+  return undefined;
+}
 
 export function buildSystemPrompt(options: {
   workspace: string;
   mode: PermissionMode;
 }): string {
+  const instructions = loadProjectInstructions(options.workspace);
   return [
     "You are byt, a terminal coding agent. You work inside one workspace and use tools to inspect and change it.",
     "",
@@ -22,6 +53,13 @@ export function buildSystemPrompt(options: {
       : options.mode === "read-only"
         ? ["- Read-only mode is active: inspect and explain, but do not modify anything."]
         : []),
+    ...(instructions
+      ? [
+          "",
+          `Project instructions (${instructions.file}):`,
+          instructions.content,
+        ]
+      : []),
     "",
     `Current date: ${new Date().toISOString().slice(0, 10)}`,
   ].join("\n");

@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.3 环境自检已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.4 项目上下文与 PPTX 已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 126 个测试
+pnpm test        # 129 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -51,8 +51,12 @@ for await (const event of harness.stream("检查项目结构")) {
 Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 次，尊重 `Retry-After`）；
 一旦已经输出流式内容，不会自动重放，避免重复文本或重复工具调用。
 
-`read_file` 直接支持 `.docx` 与 `.xlsx`：DOCX 提取段落文本，XLSX 提取第一个工作表为
-制表符分隔文本；无需额外 Python/Office 依赖，压缩包解压有大小上限。
+`read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个
+工作表为制表符分隔文本，PPTX 按页提取标题/正文；无需额外 Python/Office 依赖，
+压缩包解压有大小上限。
+
+工作区根目录存在 `AGENTS.md` 或 `CLAUDE.md` 时，会自动作为项目指令加入 system prompt
+（最多 16 KiB）；适合放构建命令、代码规范和禁区。
 
 ## HTTP API 与 Web UI
 
@@ -306,9 +310,9 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 20 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
-多文件平均函数修复、缓存恢复、日志汇总，以及 DOCX/XLSX 办公文档。2026-12-11 基线
-（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：20/20 通过，302,498 tokens，250.6s
+当前 21 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+多文件平均函数修复、缓存恢复、日志汇总，以及 DOCX/XLSX/PPTX 办公文档。2026-12-11 基线
+（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：21/21 通过，363,278 tokens，342.4s
 （seatbelt 沙箱下）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动

@@ -24,7 +24,7 @@ const readSchema = z.object({
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Read a UTF-8 text file, or extract text from a .docx/.xlsx office document. " +
+    "Read a UTF-8 text file, or extract text from a .docx/.xlsx/.pptx office document. " +
     "Returns a header with the line range and the selected lines.",
   readOnly: true,
   parameters: readSchema,

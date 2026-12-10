@@ -8,7 +8,9 @@ import { readFileTool } from "../tools/fs.js";
 import type { ToolContext } from "../tools/types.js";
 import { Workspace } from "../workspace.js";
 import { extractDocxText } from "./docx.js";
+import { extractPptxText } from "./pptx.js";
 import { extractXlsxText } from "./xlsx.js";
+import { isOfficePath } from "./index.js";
 
 function makeZip(files: Record<string, string>): Buffer {
   const locals: Buffer[] = [];
@@ -76,6 +78,25 @@ test("extracts the first XLSX worksheet with shared strings", () => {
       "</sheetData></worksheet>",
   });
   assert.equal(extractXlsxText(xlsx), "Name\tScore\nAlice\t42\nBob\tok");
+});
+
+test("extracts PPTX slide text in slide order", () => {
+  const pptx = makeZip({
+    "ppt/slides/slide2.xml":
+      '<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:txBody>' +
+      "<a:p><a:r><a:t>Second slide</a:t></a:r></a:p>" +
+      "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+    "ppt/slides/slide1.xml":
+      '<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:txBody>' +
+      "<a:p><a:r><a:t>Quarterly review</a:t></a:r></a:p>" +
+      "<a:p><a:r><a:t>Revenue up 12%</a:t></a:r></a:p>" +
+      "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+  });
+  assert.equal(
+    extractPptxText(pptx),
+    "Slide 1: Quarterly review\nRevenue up 12%\n\nSlide 2: Second slide",
+  );
+  assert.equal(isOfficePath("deck.pptx"), true);
 });
 
 test("read_file extracts office documents instead of rejecting binary data", async () => {
