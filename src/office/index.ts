@@ -19,3 +19,5 @@ export function extractOfficeText(path: string, data: Buffer): string {
 }
 
 export { extractPdfText, PdfExtractionError } from "./pdf.js";
+
+export { buildPptx } from "./pptx-write.js";

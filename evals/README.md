@@ -36,6 +36,6 @@ pnpm eval \
   --repeat 3
 ```
 
-2026-12-11 基线：23/23 通过（单轮）；362,850 tokens，360.3s。包含 5 个 Office 任务
-（DOCX 文本还原、XLSX 汇总、PPTX 大纲、DOCX 创建、XLSX 创建）；任务仍偏饱和，下一步需要
+2026-12-11 基线：24/24 通过（单轮）；415,318 tokens，329.6s。包含 7 个 Office 任务
+（DOCX/XLSX/PPTX 读取、DOCX/XLSX/PPTX 创建、跨文档对账）；任务仍偏饱和，下一步需要
 更长上下文、跨文件重构与更复杂的办公数据 fixture。
