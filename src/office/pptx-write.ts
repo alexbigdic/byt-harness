@@ -1,5 +1,3 @@
-import PptxGenJSImport from "pptxgenjs";
-
 export interface PptxSlideInput {
   title: string;
   bullets?: string[];
@@ -31,6 +29,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
   if (input.slides.length === 0) throw new Error("PPTX needs at least one slide");
   if (input.slides.length > MAX_SLIDES) throw new Error(`PPTX slide limit is ${MAX_SLIDES}`);
 
+  const { default: PptxGenJSImport } = await import("pptxgenjs");
   const PptxGenJS = PptxGenJSImport as unknown as new () => PptxInstanceLike;
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";

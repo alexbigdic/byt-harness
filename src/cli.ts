@@ -6,7 +6,6 @@ import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { chatMain } from "./chat.js";
-import { runTui } from "./tui.js";
 import { HELP, parseArgs } from "./args.js";
 import { doctorMain } from "./doctor.js";
 import { initMain } from "./init.js";
@@ -213,6 +212,7 @@ async function main(argv: string[]): Promise<number> {
       : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
 
   if (tuiMode) {
+    const { runTui } = await import("./tui.js");
     const tuiHarness = new Harness({
       provider,
       model: config.model,
