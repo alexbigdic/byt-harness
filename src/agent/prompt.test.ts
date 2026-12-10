@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createTempWorkspace } from "../test-helpers.js";
@@ -13,6 +13,19 @@ test("loads AGENTS.md project instructions", async () => {
     assert.equal(instructions?.file, "AGENTS.md");
     assert.match(instructions!.content, /Use pnpm/);
     assert.match(buildSystemPrompt({ workspace: temp.root, mode: "yolo" }), /Project instructions \(AGENTS\.md\)/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("does not follow project instruction symlinks outside the workspace", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const outside = join(temp.root, "..", `byt-outside-${process.pid}.md`);
+    await writeFile(outside, "SECRET");
+    await symlink(outside, join(temp.root, "AGENTS.md"));
+    assert.equal(loadProjectInstructions(temp.root), undefined);
+    await rm(outside, { force: true });
   } finally {
     await temp.cleanup();
   }

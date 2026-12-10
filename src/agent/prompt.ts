@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import type { PermissionMode } from "../permissions.js";
 
 const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
@@ -12,15 +12,33 @@ export interface ProjectInstructions {
 
 /** Read the first root-level project instruction file, if present. */
 export function loadProjectInstructions(workspace: string): ProjectInstructions | undefined {
+  let root: string;
+  try {
+    root = realpathSync(workspace);
+  } catch {
+    return undefined;
+  }
   for (const file of PROJECT_INSTRUCTION_FILES) {
     try {
-      const content = readFileSync(join(workspace, file), "utf8").trim();
+      const real = realpathSync(join(root, file));
+      const rel = relative(root, real);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) continue;
+      const size = statSync(real).size;
+      const buffer = Buffer.alloc(MAX_PROJECT_INSTRUCTIONS);
+      const fd = openSync(real, "r");
+      let bytes = 0;
+      try {
+        bytes = readSync(fd, buffer, 0, buffer.length, 0);
+      } finally {
+        closeSync(fd);
+      }
+      const content = buffer.subarray(0, bytes).toString("utf8").trim();
       if (!content) continue;
       return {
         file,
         content:
-          content.length > MAX_PROJECT_INSTRUCTIONS
-            ? `${content.slice(0, MAX_PROJECT_INSTRUCTIONS)}\n[project instructions truncated]`
+          size > bytes
+            ? `${content}\n[project instructions truncated]`
             : content,
       };
     } catch {

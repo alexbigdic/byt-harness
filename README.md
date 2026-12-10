@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.5 初始化命令已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.6 项目指令边界加固已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 131 个测试
+pnpm test        # 132 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -65,7 +65,8 @@ Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 
 压缩包解压有大小上限。
 
 工作区根目录存在 `AGENTS.md` 或 `CLAUDE.md` 时，会自动作为项目指令加入 system prompt
-（最多 16 KiB）；适合放构建命令、代码规范和禁区。
+（最多 16 KiB）；适合放构建命令、代码规范和禁区。指令文件必须位于工作区内，
+指向外部的符号链接会被忽略，避免把工作区外的文件内容送进模型。
 
 ## HTTP API 与 Web UI
 
