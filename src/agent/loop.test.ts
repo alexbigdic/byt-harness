@@ -221,3 +221,85 @@ test("records permission decisions in the trace", async () => {
     await temp.cleanup();
   }
 });
+
+test("includes prior history and reports every produced message", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([finalScript("continued")]);
+    const persisted: string[] = [];
+    const events = await collectEvents(
+      runAgent(
+        options(provider, temp.root, {
+          history: [
+            { role: "user", content: "earlier question" },
+            { role: "assistant", content: "earlier answer" },
+          ],
+          onMessage: (message) => {
+            persisted.push(`${message.role}:${message.content ?? ""}`);
+          },
+        }),
+      ),
+    );
+    assert.equal(events.at(-1)?.type, "done");
+    const first = provider.requests[0]!.messages;
+    assert.equal(first[1]?.content, "earlier question");
+    assert.equal(first[2]?.content, "earlier answer");
+    assert.deepEqual(persisted, ["user:do the task", "assistant:continued"]);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("compacts a long history before calling the provider", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const history = Array.from({ length: 40 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" as const : "assistant" as const,
+      content: `history ${index} ${"x".repeat(240)}`,
+    }));
+    const provider = new ScriptedProvider([finalScript("done")]);
+    const events = await collectEvents(
+      runAgent(
+        options(provider, temp.root, {
+          history,
+          contextWindow: 400,
+          compactThreshold: 0.5,
+        }),
+      ),
+    );
+    const compact = events.find((event) => event.type === "context_compact");
+    assert.ok(compact && compact.type === "context_compact");
+    assert.ok(compact.afterTokens <= compact.budget);
+    assert.ok(provider.requests[0]!.messages.some((message) => message.content?.startsWith("[Compacted history]")));
+    assert.equal(events.at(-1)?.type, "done");
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("survives a 200k-token history under a 200k context window", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const history = Array.from({ length: 900 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" as const : "assistant" as const,
+      content: `turn ${index} ${"h".repeat(900)}`,
+    }));
+    const provider = new ScriptedProvider([finalScript("compressed ok")]);
+    const events = await collectEvents(
+      runAgent(
+        options(provider, temp.root, {
+          history,
+          contextWindow: 200_000,
+          compactThreshold: 0.8,
+        }),
+      ),
+    );
+    assert.ok(events.some((event) => event.type === "context_compact"));
+    const sent = provider.requests[0]!.messages;
+    assert.ok(sent.length < history.length);
+    assert.ok(sent.some((message) => message.content?.startsWith("[Compacted history]")));
+    assert.equal(events.at(-1)?.type, "done");
+  } finally {
+    await temp.cleanup();
+  }
+});

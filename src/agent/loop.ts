@@ -1,3 +1,5 @@
+import { compactMessages } from "../context/compact.js";
+import { estimateToolTokens } from "../context/tokens.js";
 import type { PermissionDecision, PermissionGate } from "../permissions.js";
 import type { ChatMessage, Provider, ToolCall, Usage } from "../providers/types.js";
 import type { ToolRegistry } from "../tools/registry.js";
@@ -18,6 +20,13 @@ export interface AgentRunOptions {
   temperature?: number;
   signal?: AbortSignal;
   trace?: TraceSink;
+  /** Prior conversation, without the system prompt. */
+  history?: ChatMessage[];
+  /** Enables automatic history compaction when set. */
+  contextWindow?: number;
+  compactThreshold?: number;
+  /** Persists newly produced messages (user, assistant, tool). */
+  onMessage?: (message: ChatMessage) => void | Promise<void>;
 }
 
 export type AgentEvent =
@@ -27,6 +36,7 @@ export type AgentEvent =
   | { type: "tool_decision"; id: string; name: string; decision: PermissionDecision }
   | { type: "tool_result"; id: string; name: string; ok: boolean; content: string }
   | { type: "usage"; usage: Usage }
+  | { type: "context_compact"; beforeTokens: number; afterTokens: number; budget: number }
   | { type: "done"; messages: ChatMessage[] }
   | { type: "error"; error: Error };
 
@@ -53,9 +63,27 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   const maxTurns = options.maxTurns ?? 50;
   const messages: ChatMessage[] = [
     { role: "system", content: options.systemPrompt },
+    ...(options.history ?? []),
     { role: "user", content: options.userMessage },
   ];
   const definitions = options.registry.definitions();
+  const toolTokens = estimateToolTokens(definitions);
+
+  const persist = async (message: ChatMessage): Promise<Error | undefined> => {
+    if (!options.onMessage) return undefined;
+    try {
+      await options.onMessage(message);
+      return undefined;
+    } catch (error) {
+      return toError(error);
+    }
+  };
+
+  const initialError = await persist(messages[messages.length - 1]!);
+  if (initialError) {
+    yield { type: "error", error: initialError };
+    return;
+  }
 
   for (let turn = 0; turn < maxTurns; turn += 1) {
     if (signal.aborted) {
@@ -64,12 +92,36 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
     }
     yield { type: "turn", index: turn };
 
+    let requestMessages = messages;
+    if (options.contextWindow !== undefined) {
+      const compaction = compactMessages(messages, {
+        contextWindow: options.contextWindow,
+        threshold: options.compactThreshold,
+        reserveTokens: (options.maxTokens ?? 2048) + toolTokens,
+      });
+      if (compaction.compacted) {
+        requestMessages = compaction.messages;
+        options.trace?.write({
+          type: "context_compact",
+          before_tokens: compaction.beforeTokens,
+          after_tokens: compaction.afterTokens,
+          budget: compaction.budget,
+        });
+        yield {
+          type: "context_compact",
+          beforeTokens: compaction.beforeTokens,
+          afterTokens: compaction.afterTokens,
+          budget: compaction.budget,
+        };
+      }
+    }
+
     const assistantText: string[] = [];
     const accumulators = new Map<number, ToolCallAccumulator>();
     try {
       for await (const event of options.provider.stream({
         model: options.model,
-        messages,
+        messages: requestMessages,
         tools: definitions,
         maxTokens: options.maxTokens,
         temperature: options.temperature,
@@ -111,6 +163,11 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
     };
     if (toolCalls.length > 0) assistantMessage.tool_calls = toolCalls;
     messages.push(assistantMessage);
+    const assistantPersistError = await persist(assistantMessage);
+    if (assistantPersistError) {
+      yield { type: "error", error: assistantPersistError };
+      return;
+    }
     options.trace?.write({
       type: "assistant",
       content: text,
@@ -215,7 +272,13 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
           ? { ok: false, content: `Error: permission denied: ${entry.decision.reason}` }
           : results.get(entry.call.id) ?? { ok: false, content: "Error: tool was not executed" };
       const content = truncate(result.content, MAX_TOOL_RESULT_CHARS);
-      messages.push({ role: "tool", tool_call_id: entry.call.id, content });
+      const toolMessage: ChatMessage = { role: "tool", tool_call_id: entry.call.id, content };
+      messages.push(toolMessage);
+      const toolPersistError = await persist(toolMessage);
+      if (toolPersistError) {
+        yield { type: "error", error: toolPersistError };
+        return;
+      }
       options.trace?.write({
         type: "tool_result",
         id: entry.call.id,

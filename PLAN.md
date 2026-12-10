@@ -98,11 +98,13 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 src/
   cli.ts
   config.ts
-  agent/{loop,prompt,compaction}.ts
-  providers/{types,openai}.ts
+  agent/{loop,prompt}.ts
+  context/{tokens,compact}.ts
+  providers/{types,openai,sse}.ts
   tools/{registry,fs,shell,search,todo}.ts
-  permissions/{policy,approve}.ts
-  session/{store,trace}.ts
+  permissions.ts
+  session/{store,history,replay}.ts
+  trace.ts
   util/
 evals/tasks/<name>/{task.md,setup.sh,verify.sh}
 PLAN.md
@@ -130,6 +132,8 @@ PLAN.md
 - [x] M0 骨架 —— 2026-12-10
 - [x] M1 工具循环 —— 2026-12-10：8 个工具、工作区 jail、权限门/交互审批、
   流式工具调用组装、并行只读执行、JSONL trace、55 个测试（含 CLI + SSE 端到端）
-- [ ] M2 上下文与会话
+- [x] M2 上下文与会话 —— 2026-12-10：128k 默认预算、规则化压缩（200k 压力测试）、
+  会话目录与 resume/`--continue`、被 kill 后 transcript 修复、trace 默认落会话目录、
+  `--replay`；76 个测试（含 kill 后 resume 端到端）
 - [ ] M3 安全与交互
 - [ ] M4 扩展与评测

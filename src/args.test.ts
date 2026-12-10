@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "./args.js";
 
@@ -109,4 +112,50 @@ test("CLI fails clearly when OpenAI has no API key", () => {
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /No API key configured/);
+});
+
+test("parses session, context, and replay options", () => {
+  const run = parseArgs(["--continue", "--context-window", "32000", "--no-session", "hi"]);
+  assert.equal(run.kind, "error"); // --continue with --no-session is rejected
+  const resume = parseArgs(["--resume", "abc", "--context-window", "32000", "hi"]);
+  assert.equal(resume.kind, "run");
+  if (resume.kind === "run") {
+    assert.equal(resume.resume, "abc");
+    assert.equal(resume.contextWindow, 32000);
+    assert.equal(resume.continueSession, false);
+  }
+  const replay = parseArgs(["--replay", "trace.jsonl"]);
+  assert.deepEqual(replay, { kind: "replay", file: "trace.jsonl" });
+});
+
+test("rejects conflicting session and replay flags", () => {
+  assert.equal(parseArgs(["--resume", "a", "--continue", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--replay", "t.jsonl", "prompt"]).kind, "error");
+  assert.equal(parseArgs(["--context-window", "0", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--context-window", "x", "hi"]).kind, "error");
+});
+
+test("CLI replays a trace without an API key", () => {
+  const dir = mkdtempSync(join(tmpdir(), "byt-cli-replay-"));
+  try {
+    const trace = join(dir, "trace.jsonl");
+    writeFileSync(
+      trace,
+      `${JSON.stringify({ type: "assistant", content: "replayed text", tool_calls: [] })}\n`,
+      "utf8",
+    );
+    const result = spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", "--replay", trace], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        BYT_API_KEY: "",
+        OPENAI_API_KEY: "",
+        BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /replayed text/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

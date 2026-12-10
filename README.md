@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M1 工具循环已完成** —— 流式主循环、8 个内置工具、权限门、交互审批、JSONL trace。
+当前进度：**M2 上下文与会话已完成** —— 在 M1 之上增加了 token 预算、规则化自动压缩、会话持久化/resume 与 trace replay。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 55 个测试
+pnpm test        # 76 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -48,7 +48,7 @@ pnpm byt -p "总结 README"                     # 非交互：危险操作会被
 ```
 
 `--print`（`-p`）下不会弹出审批；未在 `--allow` 中的写操作会被拒绝并作为工具错误返回给模型。
-`--trace run.jsonl` 可记录完整事件流，便于回放与调试。
+`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
 
 > 这不是安全沙箱：`run_command` 以当前用户权限执行。工作区 jail 只约束工具路径。
 
@@ -61,9 +61,34 @@ pnpm byt -p "总结 README"                     # 非交互：危险操作会被
   "apiKey": "sk-...",
   "baseUrl": "https://api.openai.com/v1",
   "model": "gpt-4o-mini",
-  "systemPrompt": "You are byt..."
+  "systemPrompt": "You are byt...",
+  "contextWindow": 128000
 }
 ```
 
 环境变量：`BYT_API_KEY`、`BYT_BASE_URL`、`BYT_MODEL`、`BYT_SYSTEM_PROMPT`、
-`BYT_MAX_TOKENS`、`BYT_TEMPERATURE`、`BYT_CONFIG_PATH`。
+`BYT_MAX_TOKENS`、`BYT_TEMPERATURE`、`BYT_CONTEXT_WINDOW`、`BYT_CONFIG_PATH`、
+`BYT_SESSIONS_DIR`。
+
+## 会话、上下文与回放
+
+每次运行默认创建会话：
+
+```
+~/.byt-harness/sessions/<id>/
+  meta.json          # 工作区、模型、标题、时间
+  transcript.jsonl   # user/assistant/tool 消息
+  trace.jsonl        # 事件流（turn/tool/compact/error）
+```
+
+```bash
+pnpm byt --continue "继续刚才的任务"        # 恢复当前工作区最近会话
+pnpm byt --resume <id> "继续"               # 恢复指定会话
+pnpm byt --no-session "一次性任务"          # 不落盘
+pnpm byt --context-window 32000 "..."       # 调整上下文预算（默认 128000）
+pnpm byt --replay ~/.byt-harness/sessions/<id>/trace.jsonl
+```
+
+上下文超阈值时，主循环把较早历史压成结构化摘要（用户请求、助手结论、工具调用与结果），
+保留最近消息原文；完整 transcript 仍保留在会话目录。进程被 kill 后，加载时会补齐缺失的
+tool 结果并跳过截断的 JSONL 行，因此可以继续运行。

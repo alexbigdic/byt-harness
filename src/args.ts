@@ -19,14 +19,20 @@ Options:
       --yolo               Allow every tool without asking
       --allow <pattern>    Auto-allow a tool/permission key (repeatable)
       --max-turns <n>      Maximum model turns (default 50)
+      --context-window <n> Context window in tokens (default: 128000)
       --trace <file>       Append a JSONL trace of the run
+      --continue           Resume the latest session for this workspace
+      --resume <id>        Resume a specific session
+      --no-session         Do not persist this run
+      --replay <file>      Replay a JSONL trace without calling a model
   -p, --print              Print mode (no interactive chrome, no prompts)
   -h, --help               Show this help
   -v, --version            Show version
 
 Environment:
   BYT_API_KEY, BYT_BASE_URL, BYT_MODEL, BYT_SYSTEM_PROMPT,
-  BYT_MAX_TOKENS, BYT_TEMPERATURE, BYT_CONFIG_PATH
+  BYT_MAX_TOKENS, BYT_TEMPERATURE, BYT_CONTEXT_WINDOW, BYT_CONFIG_PATH,
+  BYT_SESSIONS_DIR
 
 Config file:
   ~/.byt-harness/config.json
@@ -42,12 +48,17 @@ export interface RunArgs {
   allow: string[];
   maxTurns?: number;
   trace?: string;
+  continueSession: boolean;
+  resume?: string;
+  noSession: boolean;
+  contextWindow?: number;
 }
 
 export type ParsedArgs =
   | RunArgs
   | { kind: "help" }
   | { kind: "version" }
+  | { kind: "replay"; file: string }
   | { kind: "error"; message: string };
 
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -59,6 +70,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let permissionMode: PermissionMode | undefined;
   let maxTurns: number | undefined;
   let trace: string | undefined;
+  let continueSession = false;
+  let resume: string | undefined;
+  let noSession = false;
+  let contextWindow: number | undefined;
+  let replay: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -183,9 +199,52 @@ export function parseArgs(argv: string[]): ParsedArgs {
         trace = value;
         break;
       }
+      case "--context-window": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          return { kind: "error", message: `--context-window must be a positive integer, got "${value}"` };
+        }
+        contextWindow = parsed;
+        break;
+      }
+      case "--continue":
+        continueSession = true;
+        break;
+      case "--resume": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--resume must not be empty" };
+        resume = value;
+        break;
+      }
+      case "--no-session":
+        noSession = true;
+        break;
+      case "--replay": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--replay must not be empty" };
+        replay = value;
+        break;
+      }
       default:
         return { kind: "error", message: `Unknown option: ${flag}` };
     }
+  }
+
+  if (resume !== undefined && continueSession) {
+    return { kind: "error", message: "--resume and --continue cannot be combined" };
+  }
+  if (noSession && (resume !== undefined || continueSession)) {
+    return { kind: "error", message: "--no-session cannot be combined with --resume or --continue" };
+  }
+  if (replay !== undefined) {
+    if (positionals.length > 0 || resume !== undefined || continueSession) {
+      return { kind: "error", message: "--replay cannot be combined with a prompt, --resume, or --continue" };
+    }
+    return { kind: "replay", file: replay };
   }
 
   return {
@@ -198,5 +257,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
     allow,
     maxTurns,
     trace,
+    continueSession,
+    resume,
+    noSession,
+    contextWindow,
   };
 }

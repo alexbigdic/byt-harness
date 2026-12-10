@@ -9,6 +9,7 @@ export interface FileConfig {
   systemPrompt?: string;
   maxTokens?: number;
   temperature?: number;
+  contextWindow?: number;
 }
 
 export interface ConfigOverrides {
@@ -18,6 +19,7 @@ export interface ConfigOverrides {
   systemPrompt?: string;
   maxTokens?: number;
   temperature?: number;
+  contextWindow?: number;
 }
 
 export interface Config {
@@ -27,6 +29,7 @@ export interface Config {
   systemPrompt: string;
   maxTokens?: number;
   temperature?: number;
+  contextWindow: number;
 }
 
 export class ConfigError extends Error {
@@ -38,6 +41,7 @@ export class ConfigError extends Error {
 
 export const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_MODEL = "gpt-4o-mini";
+export const DEFAULT_CONTEXT_WINDOW = 128_000;
 export const DEFAULT_SYSTEM_PROMPT =
   "You are byt, a terminal coding agent. Be concise and direct. " +
   "When you are unsure, inspect the workspace instead of guessing.";
@@ -65,6 +69,7 @@ export function loadFileConfig(path: string): FileConfig {
     throw new ConfigError(`Config file ${path} must contain a JSON object`);
   }
   const obj = parsed as Record<string, unknown>;
+  const contextWindow = optionalNumber(obj, "contextWindow", path);
   return {
     apiKey: optionalString(obj, "apiKey", path),
     baseUrl: optionalString(obj, "baseUrl", path),
@@ -72,6 +77,7 @@ export function loadFileConfig(path: string): FileConfig {
     systemPrompt: optionalString(obj, "systemPrompt", path),
     maxTokens: optionalNumber(obj, "maxTokens", path),
     temperature: optionalNumber(obj, "temperature", path),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
   };
 }
 
@@ -98,6 +104,11 @@ export function resolveConfig(input: {
     overrides.temperature ??
     parseOptionalNumber(env.BYT_TEMPERATURE, "BYT_TEMPERATURE") ??
     file.temperature;
+  const contextWindow =
+    overrides.contextWindow ??
+    parseOptionalNumber(env.BYT_CONTEXT_WINDOW, "BYT_CONTEXT_WINDOW") ??
+    file.contextWindow ??
+    DEFAULT_CONTEXT_WINDOW;
 
   assertHttpUrl(baseUrl);
   if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
@@ -106,8 +117,11 @@ export function resolveConfig(input: {
   if (temperature !== undefined && (temperature < 0 || temperature > 2)) {
     throw new ConfigError(`temperature must be between 0 and 2, got ${temperature}`);
   }
+  if (!Number.isInteger(contextWindow) || contextWindow <= 0) {
+    throw new ConfigError(`contextWindow must be a positive integer, got ${contextWindow}`);
+  }
 
-  return { apiKey, baseUrl, model, systemPrompt, maxTokens, temperature };
+  return { apiKey, baseUrl, model, systemPrompt, maxTokens, temperature, contextWindow };
 }
 
 export function loadConfig(input: {

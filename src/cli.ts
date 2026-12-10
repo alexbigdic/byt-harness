@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
@@ -13,6 +13,10 @@ import {
 } from "./config.js";
 import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
 import { OpenAIProvider } from "./providers/openai.js";
+import type { ChatMessage } from "./providers/types.js";
+import { repairHistory } from "./session/history.js";
+import { replayTrace } from "./session/replay.js";
+import { SessionNotFoundError, SessionStore } from "./session/store.js";
 import { JsonlTrace } from "./trace.js";
 import { createDefaultRegistry } from "./tools/index.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
@@ -30,6 +34,15 @@ async function main(argv: string[]): Promise<number> {
   if (parsed.kind === "version") {
     process.stdout.write(`${readVersion()}\n`);
     return 0;
+  }
+  if (parsed.kind === "replay") {
+    try {
+      await replayTrace(resolve(parsed.file));
+      return 0;
+    } catch (error) {
+      process.stderr.write(`byt: cannot replay ${parsed.file}: ${messageOf(error)}\n`);
+      return 1;
+    }
   }
 
   let config;
@@ -58,6 +71,47 @@ async function main(argv: string[]): Promise<number> {
     throw error;
   }
 
+  const sessionStore = parsed.noSession ? undefined : new SessionStore();
+  let sessionId: string | undefined;
+  let history: ChatMessage[] = [];
+  let resumed = false;
+  if (sessionStore) {
+    try {
+      if (parsed.resume !== undefined || parsed.continueSession) {
+        const meta = parsed.resume !== undefined
+          ? await sessionStore.loadMeta(parsed.resume)
+          : await sessionStore.latest(workspace.root);
+        if (!meta) {
+          process.stderr.write("byt: no session found for this workspace.\n");
+          return 2;
+        }
+        const loaded = await sessionStore.load(meta.id);
+        history = repairHistory(loaded.messages.filter((message) => message.role !== "system"));
+        sessionId = meta.id;
+        resumed = true;
+        if (loaded.skippedLines > 0) {
+          process.stderr.write(`byt: skipped ${loaded.skippedLines} invalid transcript line(s)\n`);
+        }
+      } else {
+        const meta = await sessionStore.create({
+          workspace: workspace.root,
+          model: config.model,
+          title: prompt,
+        });
+        sessionId = meta.id;
+      }
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) {
+        process.stderr.write(`byt: ${error.message}\n`);
+        return 2;
+      }
+      process.stderr.write(`byt: session error: ${messageOf(error)}\n`);
+      return 1;
+    }
+  }
+
+  const activeSession =
+    sessionStore && sessionId ? { store: sessionStore, id: sessionId } : undefined;
   const interactive = !parsed.print && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
@@ -67,7 +121,13 @@ async function main(argv: string[]): Promise<number> {
     allowPatterns: parsed.allow,
     approver: interactive ? (request) => askApproval(request, controller) : undefined,
   });
-  const trace = parsed.trace === undefined ? undefined : new JsonlTrace(resolve(parsed.trace));
+  const tracePath =
+    parsed.trace !== undefined
+      ? resolve(parsed.trace)
+      : activeSession
+        ? join(activeSession.store.dir(activeSession.id), "trace.jsonl")
+        : undefined;
+  const trace = tracePath === undefined ? undefined : new JsonlTrace(tracePath);
   trace?.write({
     type: "run_start",
     model: config.model,
@@ -75,7 +135,11 @@ async function main(argv: string[]): Promise<number> {
     workspace: workspace.root,
     mode,
     prompt,
+    session: sessionId,
   });
+  if (interactive && sessionId) {
+    process.stderr.write(`session ${sessionId}${resumed ? " (resumed)" : ""}\n`);
+  }
   const removeSigint = installSigint(controller, interactive);
 
   const systemPrompt =
@@ -100,6 +164,13 @@ async function main(argv: string[]): Promise<number> {
       temperature: config.temperature,
       signal: controller.signal,
       trace,
+      history,
+      contextWindow: parsed.contextWindow ?? config.contextWindow,
+      onMessage: activeSession
+        ? async (message) => {
+            await activeSession.store.append(activeSession.id, message);
+          }
+        : undefined,
     })) {
       switch (event.type) {
         case "text_delta":
@@ -145,6 +216,13 @@ async function main(argv: string[]): Promise<number> {
           break;
         case "turn":
           break;
+        case "context_compact":
+          if (interactive) {
+            process.stderr.write(
+              `context: ${event.beforeTokens} → ${event.afterTokens} tokens\n`,
+            );
+          }
+          break;
       }
       if (event.type === "error" || event.type === "done") break;
     }
@@ -154,6 +232,13 @@ async function main(argv: string[]): Promise<number> {
   } finally {
     removeSigint();
     trace?.write({ type: "run_end", code });
+    if (activeSession) {
+      try {
+        await activeSession.store.touch(activeSession.id);
+      } catch (error) {
+        process.stderr.write(`byt: could not update session: ${messageOf(error)}\n`);
+      }
+    }
     if (wroteText && !endsWithNewline) process.stdout.write("\n");
   }
   return code;

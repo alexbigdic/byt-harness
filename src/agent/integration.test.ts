@@ -5,6 +5,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { replayTrace } from "../session/replay.js";
+import { SessionStore } from "../session/store.js";
 import { createTempWorkspace } from "../test-helpers.js";
 
 interface CliResult {
@@ -98,7 +100,7 @@ test("CLI runs a full tool-calling turn against an OpenAI-compatible server", as
         temp.root,
         "write a file",
       ],
-      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json" },
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
     );
 
     assert.equal(result.code, 0, result.stderr);
@@ -172,7 +174,7 @@ test("CLI denies writes without approval in print mode", async () => {
         temp.root,
         "try to write",
       ],
-      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json" },
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
     );
 
     assert.equal(result.code, 0, result.stderr);
@@ -291,12 +293,196 @@ test("CLI fixes a failing fixture test and verifies it", async () => {
         temp.root,
         "fix the failing test",
       ],
-      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json" },
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
     );
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /Fixed and verified/);
     assert.match(await readFile(join(temp.root, "add.js"), "utf8"), /a \+ b/);
     assert.ok(turn >= 4);
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});
+
+test("persists a session and resumes it with prior messages", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      requests.push(body);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const text = requests.length === 1 ? "alpha noted" : "beta noted";
+      sse(res, { choices: [{ delta: { content: text }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      BYT_SESSIONS_DIR: join(temp.root, ".sessions"),
+    };
+    const baseArgs = [
+      "--base-url",
+      `http://127.0.0.1:${port}/v1`,
+      "--api-key",
+      "test-key",
+      "--yolo",
+      "-p",
+      "-C",
+      temp.root,
+    ];
+    const first = await runCli([...baseArgs, "remember alpha"], env);
+    assert.equal(first.code, 0, first.stderr);
+
+    const store = new SessionStore(join(temp.root, ".sessions"));
+    const latest = await store.latest();
+    assert.ok(latest, "session was not created");
+    let replayed = "";
+    await replayTrace(join(store.dir(latest.id), "trace.jsonl"), (text) => {
+      replayed += text;
+    });
+    assert.match(replayed, /alpha noted/);
+
+    const second = await runCli([...baseArgs, "--resume", latest.id, "what did I say?"], env);
+    assert.equal(second.code, 0, second.stderr);
+    assert.match(second.stdout, /beta noted/);
+    const secondMessages = requests[1]!.messages as Array<Record<string, unknown>>;
+    assert.ok(secondMessages.some((message) => message.content === "remember alpha"));
+    assert.ok(secondMessages.some((message) => message.content === "alpha noted"));
+    assert.ok(secondMessages.some((message) => message.content === "what did I say?"));
+    const loaded = await store.load(latest.id);
+    assert.equal(loaded.messages.length, 4);
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});
+
+test("resumes after the CLI is killed mid-run", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (requests.length === 1) {
+        res.write(": waiting\n\n");
+      } else {
+        sse(res, { choices: [{ delta: { content: "resumed after kill" }, finish_reason: null }] });
+        sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+        res.write("data: [DONE]\n\n");
+        res.end();
+      }
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      BYT_SESSIONS_DIR: join(temp.root, ".sessions"),
+    };
+    const baseArgs = [
+      "--base-url",
+      `http://127.0.0.1:${port}/v1`,
+      "--api-key",
+      "test-key",
+      "--yolo",
+      "-p",
+      "-C",
+      temp.root,
+    ];
+    const child = spawn(process.execPath, ["--import", "tsx", "src/cli.ts", ...baseArgs, "long task"], {
+      cwd: process.cwd(),
+      env: { ...process.env, ...env },
+      stdio: "ignore",
+    });
+    const store = new SessionStore(join(temp.root, ".sessions"));
+    const deadline = Date.now() + 5_000;
+    let sessionId: string | undefined;
+    while (Date.now() < deadline) {
+      const meta = await store.latest();
+      if (meta && requests.length >= 1) {
+        const loaded = await store.load(meta.id);
+        if (loaded.messages.some((message) => message.content === "long task")) {
+          sessionId = meta.id;
+          break;
+        }
+      }
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
+    }
+    assert.ok(sessionId, "session was not created before the deadline");
+    child.kill("SIGKILL");
+    await new Promise<void>((resolvePromise) => child.on("close", () => resolvePromise()));
+
+    const second = await runCli([...baseArgs, "--resume", sessionId, "continue"], env);
+    assert.equal(second.code, 0, second.stderr);
+    assert.match(second.stdout, /resumed after kill/);
+    const secondMessages = requests[1]!.messages as Array<Record<string, unknown>>;
+    assert.ok(secondMessages.some((message) => message.content === "long task"));
+    assert.ok(secondMessages.some((message) => message.content === "continue"));
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});
+
+test("--continue resumes the latest session for the workspace", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const answer = requests.length === 1 ? "first answer" : "second answer";
+      sse(res, { choices: [{ delta: { content: answer }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      BYT_SESSIONS_DIR: join(temp.root, ".sessions"),
+    };
+    const baseArgs = [
+      "--base-url",
+      `http://127.0.0.1:${port}/v1`,
+      "--api-key",
+      "test-key",
+      "--yolo",
+      "-p",
+      "-C",
+      temp.root,
+    ];
+    const first = await runCli([...baseArgs, "first task"], env);
+    assert.equal(first.code, 0, first.stderr);
+    const second = await runCli([...baseArgs, "--continue", "second task"], env);
+    assert.equal(second.code, 0, second.stderr);
+    assert.match(second.stdout, /second answer/);
+    assert.equal(requests.length, 2);
+    const messages = requests[1]!.messages as Array<Record<string, unknown>>;
+    assert.ok(messages.some((message) => message.content === "first task"));
+    assert.ok(messages.some((message) => message.content === "first answer"));
+    assert.ok(messages.some((message) => message.content === "second task"));
   } finally {
     await closeServer(server);
     await temp.cleanup();

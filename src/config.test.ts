@@ -75,3 +75,11 @@ test("loadFileConfig reads JSON and rejects invalid files", () => {
 
   assert.deepEqual(loadFileConfig(join(dir, "missing.json")), {});
 });
+
+test("context window defaults and can be overridden", () => {
+  assert.equal(resolveConfig({ env: {}, file: {} }).contextWindow, 128_000);
+  assert.equal(resolveConfig({ env: { BYT_CONTEXT_WINDOW: "32000" } }).contextWindow, 32_000);
+  assert.equal(resolveConfig({ overrides: { contextWindow: 64_000 } }).contextWindow, 64_000);
+  assert.throws(() => resolveConfig({ env: { BYT_CONTEXT_WINDOW: "0" } }), ConfigError);
+  assert.throws(() => resolveConfig({ overrides: { contextWindow: 1.5 } }), ConfigError);
+});
