@@ -36,12 +36,15 @@ pnpm eval \
   --repeat 3
 ```
 
-2026-12-11 基线：24/24 通过（单轮）；415,318 tokens，329.6s。包含 7 个 Office 任务
+2026-12-11 基线：**26/26 通过（单轮）**；480,857 tokens，345.2s。包含 7 个 Office 任务
 （DOCX/XLSX/PPTX 读取、DOCX/XLSX/PPTX 创建、跨文档对账）。
 
-新增 2 个任务后共 26 个：
+新增的 2 个任务：
 
-- `debug-async-cache`：并发 in-flight 去重、TTL、失败不缓存，修复 JS 测试。
-- `large-log-triage`：约 1.2MB 日志中聚合最高频错误码，写出精确答案。
+- `debug-async-cache`：并发 in-flight 去重、TTL、失败不缓存，修复 JS 测试；6 turns，
+  20,681 tokens。
+- `large-log-triage`：约 1.2MB 日志中聚合最高频错误码，写出精确答案；9 turns，
+  53,275 tokens。
 
-这两个任务尚未跑模型基线；下一次完整运行应报告 26 个任务的通过率、tokens 和耗时。
+任务仍偏饱和（26/26）；下一步应引入更长的跨文件改动、需要多轮测试反馈的任务，
+以及更接近真实办公数据规模的多文档 fixture。
