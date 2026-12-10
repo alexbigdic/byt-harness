@@ -57,6 +57,8 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
+  if (parsed.noSandbox) process.env.BYT_SANDBOX = "off";
+
   let config;
   try {
     config = loadConfig({ overrides: parsed.overrides });

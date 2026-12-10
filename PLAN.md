@@ -149,3 +149,6 @@ PLAN.md
 - [x] M8 CLI/eval 强化 —— 2026-12-10：`byt mcp-serve`（MCP server）、`eval --list`、
   3 个更难评测任务（共 8 个）、权限门复用；106 个测试；
   DeepSeek V4.1 Flash 1017 基线 8/8、103,305 tokens、114.9s
+- [x] M9.1 命令沙箱 —— 2026-12-10：macOS seatbelt（读系统/工作区、写工作区/临时/缓存、
+  禁网、拒绝敏感 home 路径）、Linux bwrap、`--no-sandbox`/`BYT_SANDBOX=off` 显式逃逸、
+  3 个逃逸测试；109 个测试

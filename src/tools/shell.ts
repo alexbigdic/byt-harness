@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
+import { createSandboxPlan, type SandboxOptions } from "../sandbox.js";
 import { z } from "zod";
 import { defineTool, ToolError } from "./types.js";
 
@@ -40,6 +41,7 @@ export function runShell(
   cwd: string,
   timeoutMs: number,
   signal: AbortSignal,
+  options: SandboxOptions = {},
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (signal.aborted) {
@@ -47,9 +49,10 @@ export function runShell(
       return;
     }
 
-    const child = spawn(command, {
+    const sandbox = createSandboxPlan(command, cwd, options);
+    const child = spawn(sandbox.command, sandbox.args, {
       cwd,
-      shell: true,
+      shell: false,
       env: process.env,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
@@ -98,7 +101,7 @@ export function runShell(
 
     child.on("error", (error) => {
       cleanup();
-      reject(new ToolError(`Failed to start command: ${error.message}`));
+      reject(new ToolError(`Failed to start command: ${error.message}${sandbox.warning ? ` (${sandbox.warning})` : ""}`));
     });
 
     child.on("close", (code, exitSignal) => {
@@ -108,6 +111,7 @@ export function runShell(
         return;
       }
       const parts: string[] = [];
+      parts.push(`[sandbox: ${sandbox.kind}${sandbox.warning ? `; ${sandbox.warning}` : ""}]`);
       if (timedOut) parts.push(`[command timed out after ${timeoutMs}ms]`);
       parts.push(
         code === null

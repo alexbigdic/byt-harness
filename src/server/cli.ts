@@ -121,6 +121,9 @@ export async function serveMain(argv: string[]): Promise<number> {
       case "--no-session":
         noSession = true;
         break;
+      case "--no-sandbox":
+        process.env.BYT_SANDBOX = "off";
+        break;
       case "--max-turns": {
         const value = take();
         const parsed = value === null ? NaN : Number(value);

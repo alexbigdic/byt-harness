@@ -8,7 +8,7 @@
 
 ```bash
 pnpm install
-pnpm test        # 106 个测试
+pnpm test        # 109 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -158,8 +158,27 @@ pnpm byt --plugin ./my-tools.mjs "用自定义工具" # 加载插件（可重复
 `--json` 输出 `{"ok":true,"text":"...","session":"...","turns":2,"usage":{...},"error":null}`，
 适合 CI；它隐含非交互模式。`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
 
-> 这不是安全沙箱：`run_command` 以当前用户权限执行。工作区 jail 只约束工具路径，
-> denylist 只是降低误操作风险，不能替代 OS 级隔离。
+### 命令沙箱
+
+`run_command` 默认尝试启用 OS 级沙箱：
+
+- macOS：`sandbox-exec` seatbelt profile
+- Linux：`bwrap`（ro-bind `/`、bind 工作区、`--unshare-net`）
+- 不可用时明确在输出中标记 `[sandbox: none; ...]`，不会静默假装隔离
+
+默认策略：只读系统路径和当前工作区；只写工作区、临时目录和常见包缓存；
+**禁止网络**；拒绝读取 `~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube` 等敏感目录。
+`run_command` 的输出第一行会标记 `[sandbox: seatbelt]`/`[sandbox: bwrap]`/`[sandbox: none]`。
+
+需要兼容旧环境时可显式关闭（危险）：
+
+```bash
+pnpm byt --no-sandbox "..."
+BYT_SANDBOX=off pnpm byt "..."
+```
+
+沙箱不是完整的安全边界：它依赖平台工具，且允许的包缓存目录仍可写。不要用它执行
+不受信任的代码；真正需要强隔离时应使用容器/虚拟机。
 
 ## 配置
 

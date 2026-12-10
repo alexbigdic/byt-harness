@@ -17,6 +17,7 @@ Options:
       --max-turns <n>      Maximum model turns per task (default 30)
       --repeat <n>         Run the whole suite n times (default 1)
       --list               List discovered tasks and exit
+      --no-sandbox         Disable the OS command sandbox (dangerous)
       --json               Emit the report as JSON
   -h, --help               Show this help
 `;
@@ -88,6 +89,9 @@ export async function evalMain(argv: string[]): Promise<number> {
       }
       case "--list":
         list = true;
+        break;
+      case "--no-sandbox":
+        process.env.BYT_SANDBOX = "off";
         break;
       case "--json":
         json = true;

@@ -33,6 +33,7 @@ Options:
       --no-session         Do not persist this run
       --replay <file>      Replay a JSONL trace without calling a model
       --json               Machine-readable JSON result (implies print mode)
+      --no-sandbox         Disable the OS command sandbox (dangerous)
   -p, --print              Print mode (no interactive chrome, no prompts)
   -h, --help               Show this help
   -v, --version            Show version
@@ -64,6 +65,7 @@ export interface RunArgs {
   plugins: string[];
   mcp: string[];
   mcpConfig?: string;
+  noSandbox: boolean;
 }
 
 export type ParsedArgs =
@@ -91,6 +93,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const plugins: string[] = [];
   const mcp: string[] = [];
   let mcpConfig: string | undefined;
+  let noSandbox = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -254,6 +257,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--json":
         json = true;
         break;
+      case "--no-sandbox":
+        noSandbox = true;
+        break;
       case "--plugin": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -312,5 +318,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     plugins,
     mcp,
     mcpConfig,
+    noSandbox,
   };
 }

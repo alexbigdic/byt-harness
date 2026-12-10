@@ -15,6 +15,7 @@ Options:
       --plan              Read-only; writes and commands denied
       --yolo              Allow all tools without approval
       --allow <pattern>   Allow matching permission keys (repeatable)
+      --no-sandbox        Disable the OS command sandbox (dangerous)
   -h, --help              Show this help
 `;
 
@@ -48,6 +49,9 @@ export async function mcpServeMain(argv: string[]): Promise<number> {
         break;
       case "--yolo":
         mode = "yolo";
+        break;
+      case "--no-sandbox":
+        process.env.BYT_SANDBOX = "off";
         break;
       case "--allow": {
         const value = take();
