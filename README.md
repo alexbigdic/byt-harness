@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.1 Provider 可靠性加固已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.2 Office 文档读取已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 121 个测试
+pnpm test        # 124 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -47,6 +47,9 @@ for await (const event of harness.stream("检查项目结构")) {
 
 Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 次，尊重 `Retry-After`）；
 一旦已经输出流式内容，不会自动重放，避免重复文本或重复工具调用。
+
+`read_file` 直接支持 `.docx` 与 `.xlsx`：DOCX 提取段落文本，XLSX 提取第一个工作表为
+制表符分隔文本；无需额外 Python/Office 依赖，压缩包解压有大小上限。
 
 ## HTTP API 与 Web UI
 

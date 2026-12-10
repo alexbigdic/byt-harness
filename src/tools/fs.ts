@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { extractOfficeText, isOfficePath } from "../office/index.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
+const MAX_OFFICE_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 100 * 1024;
 
 const readSchema = z.object({
@@ -22,32 +24,36 @@ const readSchema = z.object({
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Read a UTF-8 text file from the workspace. Returns a header with the line range and the raw lines.",
+    "Read a UTF-8 text file, or extract text from a .docx/.xlsx office document. " +
+    "Returns a header with the line range and the selected lines.",
   readOnly: true,
   parameters: readSchema,
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
     const info = await stat(abs);
     if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
-    if (info.size > MAX_READ_BYTES) {
-      throw new ToolError(`File is too large (${info.size} bytes); maximum is ${MAX_READ_BYTES}`);
+    const rel = ctx.workspace.relative(abs);
+    const office = isOfficePath(abs);
+    const maxBytes = office ? MAX_OFFICE_BYTES : MAX_READ_BYTES;
+    if (info.size > maxBytes) {
+      throw new ToolError(`File is too large (${info.size} bytes); maximum is ${maxBytes}`);
     }
+
+    if (office) {
+      let text: string;
+      try {
+        text = extractOfficeText(abs, await readFile(abs));
+      } catch (error) {
+        throw new ToolError(
+          `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return formatLines(rel, text, input.offset, input.limit, "extracted text");
+    }
+
     const content = await readFile(abs, "utf8");
     if (content.includes("\0")) throw new ToolError(`File appears to be binary: ${input.path}`);
-
-    const lines = content.split("\n");
-    if (lines.at(-1) === "") lines.pop();
-    const total = lines.length;
-    const rel = ctx.workspace.relative(abs);
-    if (total === 0) return `# ${rel} (empty)`;
-    const start = Math.min(input.offset ?? 1, total);
-    const limit = input.limit ?? 500;
-    const end = Math.min(start + limit - 1, total);
-    const selected = lines.slice(start - 1, end).join("\n");
-
-    const header = `# ${rel} (lines ${start}-${end} of ${total})`;
-    const footer = end < total ? `\n[truncated: ${total - end} more lines]` : "";
-    return capOutput(`${header}\n${selected}${footer}`);
+    return formatLines(rel, content, input.offset, input.limit);
   },
 });
 
@@ -174,6 +180,26 @@ export const listDirTool = defineTool({
     return capOutput(`${header}\n${lines.join("\n")}`);
   },
 });
+
+function formatLines(
+  rel: string,
+  content: string,
+  offset = 1,
+  limit = 500,
+  label?: string,
+): string {
+  const lines = content.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const total = lines.length;
+  if (total === 0) return `# ${rel}${label ? ` (${label})` : ""} (empty)`;
+  const start = Math.min(offset, total);
+  const end = Math.min(start + limit - 1, total);
+  const selected = lines.slice(start - 1, end).join("\n");
+  const qualifier = label ? `${label}, ` : "";
+  const header = `# ${rel} (${qualifier}lines ${start}-${end} of ${total})`;
+  const footer = end < total ? `\n[truncated: ${total - end} more lines]` : "";
+  return capOutput(`${header}\n${selected}${footer}`);
+}
 
 async function atomicWrite(abs: string, content: string): Promise<void> {
   const temp = `${abs}.tmp-${process.pid}-${randomUUID()}`;
