@@ -49,3 +49,14 @@ export { createDefaultRegistry } from "./tools/index.js";
 export { loadToolPlugin, registerToolPlugins, type ToolPluginApi } from "./tools/plugin.js";
 export { defineTool, ToolError, type Tool, type ToolContext, type TodoItem } from "./tools/types.js";
 export { replayTrace } from "./session/replay.js";
+export {
+  McpClient,
+  McpError,
+  MCP_PROTOCOL_VERSION,
+  type McpCallResult,
+  type McpContent,
+  type McpServerConfig,
+  type McpToolDefinition,
+} from "./mcp/client.js";
+export { McpManager } from "./mcp/manager.js";
+export { McpTool, toolName } from "./mcp/tools.js";

@@ -142,3 +142,5 @@ PLAN.md
   与 5 个任务；89 个测试
 - [x] M5 公开库与 headless runtime —— 2026-12-10：`Harness`/`createHarness` API、
   事件流与聚合结果、权限/会话/trace 注入、包 exports 与 `.d.ts`；95 个测试
+- [x] M6 MCP 工具接入 —— 2026-12-10：stdio JSON-RPC client、initialize/tools/list/tools/call、
+  MCP tool 适配器、`--mcp`/`--mcp-config`、生命周期清理；102 个测试

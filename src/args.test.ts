@@ -177,3 +177,17 @@ test("CLI replays a trace without an API key", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("parses repeatable MCP servers and a config path", () => {
+  const parsed = parseArgs([
+    "--mcp", "a=node a.mjs",
+    "--mcp", "b=node b.mjs",
+    "--mcp-config", "mcp.json",
+    "hi",
+  ]);
+  assert.equal(parsed.kind, "run");
+  if (parsed.kind === "run") {
+    assert.deepEqual(parsed.mcp, ["a=node a.mjs", "b=node b.mjs"]);
+    assert.equal(parsed.mcpConfig, "mcp.json");
+  }
+});

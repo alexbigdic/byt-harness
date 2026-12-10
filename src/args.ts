@@ -21,6 +21,8 @@ Options:
       --yolo               Allow every tool without asking
       --allow <pattern>    Auto-allow a tool/permission key (repeatable)
       --plugin <path>      Load a tool plugin module (repeatable)
+      --mcp <name=cmd>     Start an MCP stdio server (repeatable)
+      --mcp-config <file>  JSON file with an "mcpServers" object
       --max-turns <n>      Maximum model turns (default 50)
       --context-window <n> Context window in tokens (default: 128000)
       --trace <file>       Append a JSONL trace of the run
@@ -58,6 +60,8 @@ export interface RunArgs {
   contextWindow?: number;
   json: boolean;
   plugins: string[];
+  mcp: string[];
+  mcpConfig?: string;
 }
 
 export type ParsedArgs =
@@ -83,6 +87,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let replay: string | undefined;
   let json = false;
   const plugins: string[] = [];
+  const mcp: string[] = [];
+  let mcpConfig: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -253,6 +259,20 @@ export function parseArgs(argv: string[]): ParsedArgs {
         plugins.push(value);
         break;
       }
+      case "--mcp": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--mcp must not be empty" };
+        mcp.push(value);
+        break;
+      }
+      case "--mcp-config": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--mcp-config must not be empty" };
+        mcpConfig = value;
+        break;
+      }
       default:
         return { kind: "error", message: `Unknown option: ${flag}` };
     }
@@ -288,5 +308,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     contextWindow,
     json,
     plugins,
+    mcp,
+    mcpConfig,
   };
 }

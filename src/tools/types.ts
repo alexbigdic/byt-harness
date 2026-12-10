@@ -35,6 +35,8 @@ export interface Tool {
   readonly name: string;
   readonly description: string;
   readonly parameters: z.ZodType;
+  /** Optional raw JSON schema for tools whose input is not modeled by zod. */
+  readonly jsonSchema?: Record<string, unknown>;
   readonly readOnly: boolean;
   execute(input: unknown, ctx: ToolContext): Promise<string>;
   /** Key used for allowlist matching when a tool needs approval. */

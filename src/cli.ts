@@ -20,6 +20,8 @@ import { repairHistory } from "./session/history.js";
 import { replayTrace } from "./session/replay.js";
 import { SessionNotFoundError, SessionStore } from "./session/store.js";
 import { JsonlTrace } from "./trace.js";
+import { resolveMcpServers } from "./mcp/config.js";
+import { McpManager } from "./mcp/manager.js";
 import { createDefaultRegistry } from "./tools/index.js";
 import { registerToolPlugins } from "./tools/plugin.js";
 import { ToolRegistry } from "./tools/registry.js";
@@ -132,6 +134,21 @@ async function main(argv: string[]): Promise<number> {
   } catch (error) {
     process.stderr.write(`byt: ${messageOf(error)}\n`);
     return 1;
+  }
+  let mcpManager: McpManager | undefined;
+  if (parsed.mcp.length > 0 || parsed.mcpConfig !== undefined) {
+    try {
+      const servers = resolveMcpServers(parsed.mcp, parsed.mcpConfig);
+      mcpManager = await McpManager.start(servers);
+      for (const tool of mcpManager.tools) registry.register(tool);
+      if (interactive) {
+        process.stderr.write(`mcp: ${mcpManager.servers.join(", ")}\n`);
+      }
+    } catch (error) {
+      await mcpManager?.close();
+      process.stderr.write(`byt: MCP error: ${messageOf(error)}\n`);
+      return 1;
+    }
   }
   const childRegistry = new ToolRegistry(registry.list().filter((tool) => tool.name !== "subagent"));
   const controller = new AbortController();
@@ -301,6 +318,7 @@ async function main(argv: string[]): Promise<number> {
     code = 1;
   } finally {
     removeSigint();
+    await mcpManager?.close();
     trace?.write({ type: "run_end", code });
     if (activeSession) {
       try {

@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M5 公开库与 headless runtime 已完成** —— CLI 仍是主要入口，同时提供可嵌入的 `Harness` API、类型声明和包导出。
+当前进度：**M6 MCP 工具接入已完成** —— 在 M5 的可嵌入运行时之上，支持通过 stdio 接入任意 MCP server 的工具。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 95 个测试
+pnpm test        # 102 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -43,6 +43,31 @@ for await (const event of harness.stream("检查项目结构")) {
 
 `Harness` 可以注入自定义 `Provider`、`ToolRegistry`、`PermissionGate`、`SessionStore`
 和 `TraceSink`；传入 `sessionId` 时会从会话存储恢复历史并持久化新消息。
+
+## MCP 工具
+
+通过 `--mcp` 启动一个 MCP stdio server，或通过 `--mcp-config` 读取 JSON：
+
+```bash
+pnpm byt --mcp 'files=npx -y @modelcontextprotocol/server-filesystem .' \
+  "列出文档并总结"
+```
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "env": {},
+      "cwd": "."
+    }
+  }
+}
+```
+
+MCP 工具会被命名为 `mcp_<server>_<tool>`，`readOnlyHint` 会映射为只读权限；
+其余工具仍走正常审批。服务在进程退出时关闭。
 
 ## 使用
 

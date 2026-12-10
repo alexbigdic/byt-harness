@@ -33,7 +33,9 @@ export class ToolRegistry {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: z.toJSONSchema(tool.parameters, { target: "draft-7" }) as Record<string, unknown>,
+        parameters:
+          tool.jsonSchema ??
+          (z.toJSONSchema(tool.parameters, { target: "draft-7" }) as Record<string, unknown>),
       },
     }));
   }
