@@ -12,6 +12,7 @@ Usage:
   byt serve [options]
   byt mcp-serve [options]
   byt doctor [-C|--workspace <dir>]
+  byt init [--base-url <url>] [--model <name>] [--api-key <key>] [--force]
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)

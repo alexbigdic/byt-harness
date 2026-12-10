@@ -193,3 +193,5 @@ PLAN.md
 - [x] M13.4 项目上下文与 PPTX —— 2026-12-11：自动读取根目录 `AGENTS.md`/`CLAUDE.md`
   加入 system prompt（16 KiB 上限）；`read_file` 支持 PPTX 按页提取；2 个 prompt 测试
   + 1 个 PPTX 测试（共 129 个）。
+- [x] M13.5 初始化命令 —— 2026-12-11：新增 `byt init`，生成权限 600 的最小配置；
+  默认不覆盖，`--force` 才替换；不自动持久化环境变量 key；2 个测试（共 131 个）。
