@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
+import { chatMain } from "./chat.js";
 import { HELP, parseArgs } from "./args.js";
 import { evalMain } from "./eval/cli.js";
 import {
@@ -13,6 +14,7 @@ import {
   loadConfig,
   requireApiKeyForRemote,
 } from "./config.js";
+import { Harness } from "./harness.js";
 import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
 import { openCodeSessionHeaders, OpenAIProvider } from "./providers/openai.js";
 import type { ChatMessage, Usage } from "./providers/types.js";
@@ -68,8 +70,10 @@ async function main(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const prompt = parsed.prompt ?? (process.stdin.isTTY ? undefined : await readStdin());
-  if (prompt === undefined || prompt.trim() === "") {
+  const stdinIsTTY = process.stdin.isTTY === true;
+  const chatMode = parsed.prompt === undefined && stdinIsTTY && !parsed.print && !parsed.json;
+  const prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
+  if (!chatMode && (prompt === undefined || prompt.trim() === "")) {
     process.stderr.write("byt: no prompt given.\nTry 'byt \"say hi\"' or 'byt --help'.\n");
     return 2;
   }
@@ -110,7 +114,7 @@ async function main(argv: string[]): Promise<number> {
         const meta = await sessionStore.create({
           workspace: workspace.root,
           model: config.model,
-          title: prompt,
+          title: prompt ?? "interactive chat",
         });
         sessionId = meta.id;
       }
@@ -157,11 +161,19 @@ async function main(argv: string[]): Promise<number> {
     }
   }
   const childRegistry = new ToolRegistry(registry.list().filter((tool) => tool.name !== "subagent"));
+  const approvalState: {
+    controller: AbortController;
+    ask?: (request: PermissionRequest) => Promise<Approval>;
+  } = { controller: new AbortController() };
   const controller = new AbortController();
+  approvalState.controller = controller;
   const gate = new PermissionGate({
     mode,
     allowPatterns: parsed.allow,
-    approver: interactive ? (request) => askApproval(request, controller) : undefined,
+    approver: interactive
+      ? (request) =>
+          approvalState.ask ? approvalState.ask(request) : askApproval(request, approvalState.controller)
+      : undefined,
   });
   const tracePath =
     parsed.trace !== undefined
@@ -176,7 +188,7 @@ async function main(argv: string[]): Promise<number> {
     base_url: config.baseUrl,
     workspace: workspace.root,
     mode,
-    prompt,
+    prompt: prompt ?? "",
     session: sessionId,
   });
   if (interactive && sessionId) {
@@ -188,6 +200,35 @@ async function main(argv: string[]): Promise<number> {
     config.systemPrompt === DEFAULT_SYSTEM_PROMPT
       ? buildSystemPrompt({ workspace: workspace.root, mode })
       : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
+
+  if (chatMode) {
+    const chatHarness = new Harness({
+      provider,
+      model: config.model,
+      workspace,
+      registry,
+      permission: gate,
+      systemPrompt,
+      sessionStore: sessionStore ?? null,
+      contextWindow: parsed.contextWindow ?? config.contextWindow,
+      maxTurns: parsed.maxTurns,
+      maxTokens: config.maxTokens,
+      temperature: config.temperature,
+      trace,
+    });
+    try {
+      return await chatMain({
+        harness: chatHarness,
+        sessionId,
+        history,
+        sessionStore: sessionStore ?? null,
+        approvalState,
+      });
+    } finally {
+      await mcpManager?.close();
+      trace?.write({ type: "run_end", code: 0 });
+    }
+  }
 
   const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
     const childSystemPrompt = [
@@ -240,7 +281,7 @@ async function main(argv: string[]): Promise<number> {
       provider,
       model: config.model,
       systemPrompt,
-      userMessage: prompt,
+      userMessage: prompt ?? "",
       registry,
       gate,
       workspace,

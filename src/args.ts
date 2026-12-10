@@ -5,6 +5,7 @@ export const HELP = `byt — a minimal agent harness
 
 Usage:
   byt [options] <prompt>
+  byt [options]                 Interactive chat (TTY, no prompt)
   echo "prompt" | byt [options]
   byt eval [options]
   byt serve [options]

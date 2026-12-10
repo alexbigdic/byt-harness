@@ -124,8 +124,27 @@ MCP server 使用与 CLI 相同的权限门；默认不提供认证，不要暴�
 
 ## 使用
 
+在终端直接运行，不带 prompt 会进入交互模式：
+
 ```bash
 export BYT_API_KEY=sk-...
+pnpm byt
+```
+
+```text
+byt> 看一下这个仓库，告诉我怎么跑测试
+...
+byt> /new
+byt> /exit
+```
+
+聊天命令：`/help`、`/new`、`/session`、`/sessions`、`/exit`。它复用同一条
+`Harness`、工具、权限审批和会话持久化；工具审批会直接使用当前聊天输入。
+
+单次执行：
+
+```bash
+pnpm byt "把 add 的 bug 修掉并跑测试"
 pnpm byt "把 add 的 bug 修掉并跑测试"
 ```
 
