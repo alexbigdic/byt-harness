@@ -8,6 +8,7 @@ import { buildSystemPrompt } from "./agent/prompt.js";
 import { chatMain } from "./chat.js";
 import { runTui } from "./tui.js";
 import { HELP, parseArgs } from "./args.js";
+import { doctorMain } from "./doctor.js";
 import { evalMain } from "./eval/cli.js";
 import {
   ConfigError,
@@ -37,6 +38,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "eval") return evalMain(argv.slice(1));
   if (argv[0] === "serve") return serveMain(argv.slice(1));
   if (argv[0] === "mcp-serve") return mcpServeMain(argv.slice(1));
+  if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   const parsed = parseArgs(argv);
   if (parsed.kind === "error") {
     process.stderr.write(`byt: ${parsed.message}\nTry 'byt --help'.\n`);

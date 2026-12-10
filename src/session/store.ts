@@ -32,10 +32,13 @@ export class SessionNotFoundError extends Error {
   }
 }
 
-export function defaultSessionsDir(): string {
-  const configured = process.env.BYT_SESSIONS_DIR?.trim();
+export function defaultSessionsDir(
+  env: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+): string {
+  const configured = env.BYT_SESSIONS_DIR?.trim();
   if (configured) return configured;
-  return join(homedir(), ".byt-harness", "sessions");
+  return join(home, ".byt-harness", "sessions");
 }
 
 export class SessionStore {

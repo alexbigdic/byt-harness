@@ -2,17 +2,20 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.2 Office 文档读取已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.3 环境自检已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 124 个测试
+pnpm test        # 126 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
 ```
+
+首次使用运行 `pnpm byt doctor`（安装后为 `byt doctor`）：检查 Node 版本、配置文件权限、
+API key、工作区可写性、会话目录和 OS 沙箱；有阻断问题时退出码为 1。
 
 ## 作为库使用
 

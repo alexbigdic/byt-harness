@@ -11,6 +11,7 @@ Usage:
   byt eval [options]
   byt serve [options]
   byt mcp-serve [options]
+  byt doctor [-C|--workspace <dir>]
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)
