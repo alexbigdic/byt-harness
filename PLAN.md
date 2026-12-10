@@ -171,3 +171,6 @@ PLAN.md
 - [x] M10.2 全屏 TUI —— 2026-12-10：Ink 8 + React 19；`byt --tui`；固定头部/状态栏、
   流式回答、工具卡片、输入历史、PgUp/PgDn 滚动；审批 y/a/n；Ctrl+C 取消/退出；
   `--tui` 与 print/json/replay 互斥。113 个测试；pty 验证 `/help`、`/exit`、流式回答和写审批。
+- [x] M11.1 TUI 可用性增强 —— 2026-12-10：Markdown/代码块、工具 diff 预览、审批面板
+  展示完整 summary、多行粘贴与 Ctrl+J 换行、`/resume` 会话恢复、窄终端适配。
+  118 个测试；pty 验证审批 diff、命令输入和会话退出。

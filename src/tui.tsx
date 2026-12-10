@@ -5,6 +5,15 @@ import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, Usage } from "./providers/types.js";
 import type { SessionStore } from "./session/store.js";
+import {
+  approvalText,
+  clip,
+  firstLine,
+  inlineTokens,
+  parseMarkdown,
+  toolResultText,
+  toolStartText,
+} from "./tui/format.js";
 
 export interface TuiOptions {
   harness: Harness;
@@ -132,6 +141,7 @@ function TuiApp({
     const prompt = raw.trim();
     if (prompt === "" || busyRef.current || approval) return;
     if (prompt.startsWith("/")) {
+      setEditor("", 0);
       try {
         await runCommand(prompt);
       } catch (error) {
@@ -188,7 +198,7 @@ function TuiApp({
         setStreaming((previous) => previous + event.text);
         break;
       case "tool_start":
-        addEntry("tool", `→ ${event.name} ${summarizeInput(event.input)}`);
+        addEntry("tool", `→ ${toolStartText(event.name, event.input)}`);
         setStatus(`tool: ${event.name}`);
         break;
       case "tool_decision":
@@ -200,7 +210,7 @@ function TuiApp({
         if (!event.ok) {
           addEntry("error", `✗ ${event.name}: ${firstLine(event.content, 240)}`);
         } else if (event.content.trim() !== "") {
-          addEntry("tool", `  ↳ ${firstLine(event.content, 320)}`);
+          addEntry("tool", `  ↳ ${event.name}\n${toolResultText(event.content, 5)}`);
         }
         break;
       case "usage":
@@ -234,8 +244,9 @@ function TuiApp({
       case "/help":
         addEntry(
           "info",
-          "/help · /clear · /new · /session · /sessions · /exit\n" +
-            "Enter send · ↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
+          "/help · /clear · /new · /resume · /session · /sessions · /exit\n" +
+            "Enter send · Ctrl+J newline · paste keeps newlines\n" +
+            "↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
         );
         return;
       case "/session":
@@ -253,9 +264,44 @@ function TuiApp({
             ? "no sessions"
             : sessions
                 .slice(0, 10)
-                .map((meta) => `${meta.id.slice(0, 8)}  ${meta.title}`)
+                .map((meta) => `${meta.id}  ${meta.title}`)
                 .join("\n"),
         );
+        return;
+      }
+      case "/resume": {
+        if (!sessionStore) {
+          addEntry("info", "sessions are disabled (--no-session)");
+          return;
+        }
+        const query = command.slice(name.length).trim();
+        if (query === "") {
+          addEntry("info", "usage: /resume <session-id-prefix>");
+          return;
+        }
+        const sessions = await sessionStore.list();
+        const matches = sessions.filter((meta) => meta.id === query || meta.id.startsWith(query));
+        if (matches.length === 0) {
+          addEntry("error", `session not found: ${query}`);
+          return;
+        }
+        if (matches.length > 1) {
+          addEntry("error", `ambiguous session: ${query} (${matches.length} matches)`);
+          return;
+        }
+        const target = matches[0]!;
+        const loaded = await sessionStore.load(target.id);
+        sessionRef.current = target.id;
+        setSessionId(target.id);
+        messagesRef.current = loaded.messages;
+        setUsage(null);
+        setEntries([
+          {
+            id: nextId.current++,
+            kind: "info",
+            text: `resumed ${target.id} · ${loaded.messages.length} messages · ${target.title}`,
+          },
+        ]);
         return;
       }
       case "/new": {
@@ -330,16 +376,21 @@ function TuiApp({
       setScrollOffset((previous) => Math.max(0, previous - 4));
       return;
     }
-    if (value.includes("\r") || value.includes("\n")) {
-      const lines = `${inputRef.current}${value}`.split(/\r\n|\r|\n/);
-      setEditor("", 0);
-      for (const line of lines) {
-        if (line.trim() !== "") void submitPrompt(line);
-      }
-      return;
-    }
     if (key.return) {
       void submitPrompt(inputRef.current);
+      return;
+    }
+    if (value.endsWith("\r") || value.endsWith("\r\n")) {
+      insertText(value.replace(/\r\n$/, "").replace(/\r$/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n"));
+      void submitPrompt(inputRef.current);
+      return;
+    }
+    if (key.ctrl && (value === "j" || value === "\n")) {
+      insertText("\n");
+      return;
+    }
+    if (value.includes("\r") || value.includes("\n")) {
+      insertText(value.replace(/\r\n/g, "\n").replace(/\r/g, "\n"));
       return;
     }
     if (key.upArrow) {
@@ -381,10 +432,17 @@ function TuiApp({
     void submitPrompt(initialPrompt);
   }, []);
 
-  const columns = Math.max(40, size.columns);
-  const rows = Math.max(16, size.rows);
-  const bodyHeight = Math.max(6, rows - 8);
-  const visibleCount = Math.max(3, Math.floor(bodyHeight / 2));
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const columns = Math.max(20, size.columns);
+  const rows = Math.max(12, size.rows);
+  const approvalHeight = approval ? Math.min(10, Math.max(4, Math.floor(rows / 3))) : 0;
+  const bodyHeight = Math.max(4, rows - 8 - approvalHeight);
+  const visibleCount = Math.max(2, Math.floor(bodyHeight / 2));
   const start = Math.max(0, entries.length - visibleCount - scrollOffset);
   const visible = entries.slice(start, start + visibleCount);
   const usageText = usage
@@ -394,7 +452,7 @@ function TuiApp({
     ? "y allow · a always · n deny"
     : busy
       ? "Ctrl+C cancel"
-      : "Enter send · ↑↓ history · PgUp/PgDn scroll · /help";
+      : "Enter send · Ctrl+J newline · PgUp/PgDn scroll · /help";
   const statusText = clip(
     `${status} · session ${sessionId?.slice(0, 8) ?? "ephemeral"} · ${usageText} · ${hint}`,
     columns - 2,
@@ -416,8 +474,10 @@ function TuiApp({
         {visible.map((entry) => (
           <EntryView key={entry.id} entry={entry} />
         ))}
-        {streaming !== "" ? <Text color="green">{streaming}</Text> : null}
+        {streaming !== "" ? <MarkdownView text={streaming} /> : null}
       </Box>
+
+      {approval ? <ApprovalView request={approval} height={approvalHeight} /> : null}
 
       <Box borderStyle="round" borderColor={approval ? "yellow" : busy ? "gray" : "cyan"} paddingX={1} height={4} flexDirection="column">
         {approval ? (
@@ -450,9 +510,9 @@ function EntryView({ entry }: { entry: Entry }): React.ReactElement {
     case "user":
       return <Text color="cyan" bold>› {entry.text}</Text>;
     case "assistant":
-      return <Text>{entry.text}</Text>;
+      return <MarkdownView text={entry.text} />;
     case "tool":
-      return <Text dimColor>{entry.text}</Text>;
+      return <ToolEntry text={entry.text} />;
     case "error":
       return <Text color="red">{entry.text}</Text>;
     case "info":
@@ -460,18 +520,102 @@ function EntryView({ entry }: { entry: Entry }): React.ReactElement {
   }
 }
 
-function summarizeInput(input: unknown): string {
-  const text = typeof input === "string" ? input : JSON.stringify(input);
-  return firstLine(text, 160);
+function MarkdownView({ text }: { text: string }): React.ReactElement {
+  return (
+    <Box flexDirection="column">
+      {parseMarkdown(text).map((block, index) => {
+        switch (block.kind) {
+          case "code":
+            return (
+              <Box key={index} flexDirection="column" paddingLeft={1}>
+                {block.language ? <Text dimColor>{block.language}</Text> : null}
+                <Text color="gray">{block.text}</Text>
+              </Box>
+            );
+          case "heading":
+            return (
+              <Text key={index} bold color="cyan">
+                <InlineText text={block.text} />
+              </Text>
+            );
+          case "bullet":
+            return (
+              <Text key={index}>
+                {"  • "}
+                <InlineText text={block.text} />
+              </Text>
+            );
+          case "quote":
+            return (
+              <Text key={index} dimColor>
+                {"  │ "}
+                <InlineText text={block.text} />
+              </Text>
+            );
+          case "rule":
+            return <Text key={index} dimColor>{"  ────────────────────"}</Text>;
+          case "paragraph":
+            return (
+              <Text key={index} wrap="wrap">
+                <InlineText text={block.text} />
+              </Text>
+            );
+        }
+      })}
+    </Box>
+  );
 }
 
-function firstLine(text: string, max: number): string {
-  const line = text.split("\n")[0] ?? "";
-  return clip(line, max);
+function InlineText({ text }: { text: string }): React.ReactElement {
+  return (
+    <Text>
+      {inlineTokens(text).map((token, index) =>
+        token.code ? (
+          <Text key={index} color="yellow">{token.text}</Text>
+        ) : token.bold ? (
+          <Text key={index} bold>{token.text}</Text>
+        ) : (
+          <Text key={index}>{token.text}</Text>
+        ),
+      )}
+    </Text>
+  );
 }
 
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+function ToolEntry({ text }: { text: string }): React.ReactElement {
+  const lines = text.split("\n").slice(0, 12);
+  return (
+    <Box flexDirection="column">
+      {lines.map((line, index) => (
+        <Text
+          key={index}
+          dimColor={index === 0 || (!line.startsWith("+") && !line.startsWith("-") && !line.startsWith("@"))}
+          color={line.startsWith("+") ? "green" : line.startsWith("-") ? "red" : line.startsWith("@@") ? "cyan" : undefined}
+          wrap="truncate-end"
+        >
+          {line}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
+function ApprovalView({ request, height }: { request: PermissionRequest; height: number }): React.ReactElement {
+  const lines = approvalText(request.summary, Math.max(1, height - 3)).split("\n");
+  return (
+    <Box borderStyle="round" borderColor="yellow" paddingX={1} height={height} flexDirection="column" overflow="hidden">
+      <Text color="yellow" wrap="truncate-end">? {request.tool} · approval required</Text>
+      {lines.map((line, index) => (
+        <Text
+          key={index}
+          color={line.startsWith("+") ? "green" : line.startsWith("-") ? "red" : line.startsWith("@@") ? "cyan" : undefined}
+          wrap="truncate-end"
+        >
+          {line}
+        </Text>
+      ))}
+    </Box>
+  );
 }
 
 function addUsage(previous: Usage | null, usage: Usage): Usage {

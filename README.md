@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M10.2 全屏 TUI 已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M11.1 TUI 可用性增强已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 113 个测试
+pnpm test        # 118 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -148,8 +148,10 @@ pnpm byt --tui
 pnpm byt --tui --resume <session-id>
 ```
 
-TUI 有固定头部和状态栏、流式回答、工具调用卡片、输入历史、PgUp/PgDn 滚动；
-审批直接在当前界面按 `y` / `a` / `n`；运行中 Ctrl+C 取消当前轮，空闲时退出。
+TUI 有固定头部和状态栏、Markdown/代码块渲染、工具 diff 预览、流式回答、
+输入历史、多行粘贴；审批面板会展示完整命令或 diff，直接按 `y` / `a` / `n`。
+`/resume <id-prefix>` 可在 TUI 内恢复会话；`Ctrl+J` 插入换行；PgUp/PgDn 滚动；
+运行中 Ctrl+C 取消当前轮，空闲时退出。
 `--tui` 不能与 `--print` / `--json` / `--replay` 组合。
 
 单次执行：
