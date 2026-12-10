@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,7 +14,7 @@ import {
   requireApiKeyForRemote,
 } from "./config.js";
 import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
-import { OpenAIProvider } from "./providers/openai.js";
+import { openCodeSessionHeaders, OpenAIProvider } from "./providers/openai.js";
 import type { ChatMessage, Usage } from "./providers/types.js";
 import { repairHistory } from "./session/history.js";
 import { replayTrace } from "./session/replay.js";
@@ -120,7 +121,11 @@ async function main(argv: string[]): Promise<number> {
   const jsonMode = parsed.json;
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
-  const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
+  const provider = new OpenAIProvider({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    extraHeaders: openCodeSessionHeaders(config.baseUrl, sessionId ?? randomUUID()),
+  });
   const registry = createDefaultRegistry();
   try {
     await registerToolPlugins(registry, parsed.plugins);

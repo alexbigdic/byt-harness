@@ -125,7 +125,7 @@ export function createTools({ z, defineTool }) {
 `subagent` 把独立子任务交给一个没有对话历史、共享工作区的子 agent，返回简洁结果；
 它适合并行调研或自包含修改，子 agent 仍受同一权限门约束。
 
-评测任务位于 `evals/tasks/<name>/`，包含 `task.md`、可选的 `workspace/` 与 `setup.sh`，
+评测任务位于 `evals/tasks/<name>/`，`pnpm eval` 默认读取该目录，包含 `task.md`、可选的 `workspace/` 与 `setup.sh`，
 以及 `verify.sh`。运行：
 
 ```bash

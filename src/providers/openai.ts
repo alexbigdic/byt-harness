@@ -15,6 +15,25 @@ export interface OpenAIProviderOptions {
   includeUsage?: boolean;
 }
 
+/**
+ * OpenCode Go requires a stable session header to route and cache requests.
+ * Only emit it for the Go inference endpoint; other OpenAI-compatible
+ * providers should not receive an unfamiliar header.
+ */
+export function openCodeSessionHeaders(
+  baseUrl: string,
+  sessionId: string,
+): Record<string, string> | undefined {
+  try {
+    const url = new URL(baseUrl);
+    return url.hostname === "opencode.ai" && url.pathname.startsWith("/inference/go")
+      ? { "x-opencode-session": sessionId }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class ProviderHttpError extends Error {
   constructor(
     readonly status: number,

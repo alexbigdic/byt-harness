@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadConfig, requireApiKeyForRemote, type ConfigOverrides } from "../config.js";
-import { OpenAIProvider } from "../providers/openai.js";
+import { openCodeSessionHeaders, OpenAIProvider } from "../providers/openai.js";
 import { discoverEvalTasks, runEvalSuite, type EvalReport } from "./runner.js";
 
 const EVAL_HELP = `Usage: byt eval [options]
@@ -8,7 +9,7 @@ const EVAL_HELP = `Usage: byt eval [options]
 Run evaluation tasks from <dir>/<task>/{task.md,verify.sh,setup.sh,workspace/}.
 
 Options:
-      --evals-dir <dir>    Task directory (default: evals)
+      --evals-dir <dir>    Task directory (default: evals/tasks)
       --task <name>        Run one task (repeatable)
       --model <name>       Model name
       --base-url <url>     OpenAI-compatible API base URL
@@ -19,7 +20,7 @@ Options:
 `;
 
 export async function evalMain(argv: string[]): Promise<number> {
-  let evalsDir = "evals";
+  let evalsDir = "evals/tasks";
   const selected: string[] = [];
   let json = false;
   let maxTurns = 30;
@@ -105,7 +106,11 @@ export async function evalMain(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
+  const provider = new OpenAIProvider({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
+  });
   const report = await runEvalSuite(tasks, {
     provider,
     model: config.model,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { OpenAIProvider, ProviderHttpError } from "./openai.js";
+import { openCodeSessionHeaders, OpenAIProvider, ProviderHttpError } from "./openai.js";
 import type { StreamEvent } from "./types.js";
 
 interface MockServer {
@@ -187,4 +187,13 @@ test("reports an error when the response has no body", async () => {
   } finally {
     await server.close();
   }
+});
+
+test("adds the OpenCode Go session header only for the Go endpoint", () => {
+  assert.deepEqual(openCodeSessionHeaders("https://opencode.ai/inference/go/v1", "session-1"), {
+    "x-opencode-session": "session-1",
+  });
+  assert.equal(openCodeSessionHeaders("https://opencode.ai/zen/v1", "session-1"), undefined);
+  assert.equal(openCodeSessionHeaders("https://api.openai.com/v1", "session-1"), undefined);
+  assert.equal(openCodeSessionHeaders("not a url", "session-1"), undefined);
 });
