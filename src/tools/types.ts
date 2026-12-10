@@ -12,10 +12,23 @@ export interface TodoStore {
   items: TodoItem[];
 }
 
+export interface SubagentRequest {
+  prompt: string;
+  maxTurns?: number;
+}
+
+export interface SubagentResult {
+  text: string;
+  turns: number;
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+}
+
 export interface ToolContext {
   workspace: Workspace;
   signal: AbortSignal;
   todos: TodoStore;
+  /** Optional child-agent runner, normally supplied by the CLI. */
+  runSubagent?: (request: SubagentRequest) => Promise<SubagentResult>;
 }
 
 export interface Tool {

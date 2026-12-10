@@ -6,6 +6,7 @@ export const HELP = `byt — a minimal agent harness
 Usage:
   byt [options] <prompt>
   echo "prompt" | byt [options]
+  byt eval [options]
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)
@@ -19,6 +20,7 @@ Options:
       --plan               Read-only planning mode: no writes or commands
       --yolo               Allow every tool without asking
       --allow <pattern>    Auto-allow a tool/permission key (repeatable)
+      --plugin <path>      Load a tool plugin module (repeatable)
       --max-turns <n>      Maximum model turns (default 50)
       --context-window <n> Context window in tokens (default: 128000)
       --trace <file>       Append a JSONL trace of the run
@@ -55,6 +57,7 @@ export interface RunArgs {
   noSession: boolean;
   contextWindow?: number;
   json: boolean;
+  plugins: string[];
 }
 
 export type ParsedArgs =
@@ -79,6 +82,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let contextWindow: number | undefined;
   let replay: string | undefined;
   let json = false;
+  const plugins: string[] = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -242,6 +246,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--json":
         json = true;
         break;
+      case "--plugin": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--plugin must not be empty" };
+        plugins.push(value);
+        break;
+      }
       default:
         return { kind: "error", message: `Unknown option: ${flag}` };
     }
@@ -276,5 +287,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     noSession,
     contextWindow,
     json,
+    plugins,
   };
 }

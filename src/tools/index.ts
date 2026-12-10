@@ -3,6 +3,7 @@ import { editFileTool, listDirTool, readFileTool, writeFileTool } from "./fs.js"
 import { globTool, grepTool } from "./search.js";
 import { runCommandTool } from "./shell.js";
 import { todoWriteTool } from "./todo.js";
+import { subagentTool } from "./subagent.js";
 
 export function createDefaultRegistry(): ToolRegistry {
   return new ToolRegistry([
@@ -14,8 +15,10 @@ export function createDefaultRegistry(): ToolRegistry {
     grepTool,
     runCommandTool,
     todoWriteTool,
+    subagentTool,
   ]);
 }
 
 export { ToolRegistry } from "./registry.js";
+export { loadToolPlugin, registerToolPlugins } from "./plugin.js";
 export { ToolError, type TodoItem, type Tool, type ToolContext } from "./types.js";

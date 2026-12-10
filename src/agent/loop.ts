@@ -27,6 +27,8 @@ export interface AgentRunOptions {
   compactThreshold?: number;
   /** Persists newly produced messages (user, assistant, tool). */
   onMessage?: (message: ChatMessage) => void | Promise<void>;
+  /** Enables the subagent tool when supplied. */
+  runSubagent?: ToolContext["runSubagent"];
 }
 
 export type AgentEvent =
@@ -241,7 +243,12 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
       prepared.push({ call, input, tool, decision });
     }
 
-    const context: ToolContext = { workspace: options.workspace, signal, todos };
+    const context: ToolContext = {
+      workspace: options.workspace,
+      signal,
+      todos,
+      runSubagent: options.runSubagent,
+    };
     const allowed = prepared.filter(
       (entry): entry is PreparedCall & { input: unknown; tool: Tool; decision: PermissionDecision } =>
         entry.tool !== undefined && entry.decision?.allowed === true && entry.error === undefined,

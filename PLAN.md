@@ -101,7 +101,8 @@ src/
   agent/{loop,prompt}.ts
   context/{tokens,compact}.ts
   providers/{types,openai,sse}.ts
-  tools/{registry,fs,shell,search,todo}.ts
+  tools/{registry,fs,shell,search,todo,plugin,subagent}.ts
+  eval/{runner,cli}.ts
   permissions.ts
   session/{store,history,replay}.ts
   trace.ts
@@ -137,5 +138,5 @@ PLAN.md
   `--replay`。
 - [x] M3 安全与交互 —— 2026-12-10：realpath/symlink jail 测试、命令 denylist、
   write/edit 审批 diff、plan 零写入、`--json` 单行结果；85 个测试
-- [ ] M4 扩展与评测
-- [ ] M4 扩展与评测
+- [x] M4 扩展与评测 —— 2026-12-10：插件式工具 API、`subagent`、eval runner/report
+  与 5 个任务；89 个测试

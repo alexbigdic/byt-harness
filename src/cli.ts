@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { HELP, parseArgs } from "./args.js";
+import { evalMain } from "./eval/cli.js";
 import {
   ConfigError,
   DEFAULT_SYSTEM_PROMPT,
@@ -19,9 +20,13 @@ import { replayTrace } from "./session/replay.js";
 import { SessionNotFoundError, SessionStore } from "./session/store.js";
 import { JsonlTrace } from "./trace.js";
 import { createDefaultRegistry } from "./tools/index.js";
+import { registerToolPlugins } from "./tools/plugin.js";
+import { ToolRegistry } from "./tools/registry.js";
+import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "eval") return evalMain(argv.slice(1));
   const parsed = parseArgs(argv);
   if (parsed.kind === "error") {
     process.stderr.write(`byt: ${parsed.message}\nTry 'byt --help'.\n`);
@@ -116,6 +121,14 @@ async function main(argv: string[]): Promise<number> {
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
+  const registry = createDefaultRegistry();
+  try {
+    await registerToolPlugins(registry, parsed.plugins);
+  } catch (error) {
+    process.stderr.write(`byt: ${messageOf(error)}\n`);
+    return 1;
+  }
+  const childRegistry = new ToolRegistry(registry.list().filter((tool) => tool.name !== "subagent"));
   const controller = new AbortController();
   const gate = new PermissionGate({
     mode,
@@ -148,6 +161,45 @@ async function main(argv: string[]): Promise<number> {
       ? buildSystemPrompt({ workspace: workspace.root, mode })
       : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
 
+  const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
+    const childSystemPrompt = [
+      "You are a focused subagent. Complete the assignment using tools, then return a concise result.",
+      "",
+      buildSystemPrompt({ workspace: workspace.root, mode }),
+    ].join("\n");
+    const child = new ToolRegistry(childRegistry.list());
+    let text = "";
+    let turns = 0;
+    let usage: SubagentResult["usage"];
+    for await (const event of runAgent({
+      provider,
+      model: config.model,
+      systemPrompt: childSystemPrompt,
+      userMessage: request.prompt,
+      registry: child,
+      gate,
+      workspace,
+      maxTurns: request.maxTurns ?? 12,
+      maxTokens: config.maxTokens,
+      temperature: config.temperature,
+      signal: controller.signal,
+      contextWindow: config.contextWindow,
+    })) {
+      if (event.type === "text_delta") text += event.text;
+      else if (event.type === "turn") turns += 1;
+      else if (event.type === "usage") {
+        usage = {
+          promptTokens: (usage?.promptTokens ?? 0) + event.usage.promptTokens,
+          completionTokens: (usage?.completionTokens ?? 0) + event.usage.completionTokens,
+          totalTokens: (usage?.totalTokens ?? 0) + event.usage.totalTokens,
+        };
+      } else if (event.type === "error") {
+        throw event.error;
+      }
+    }
+    return { text: text.trim() || "(no text)", turns, usage };
+  };
+
   let wroteText = false;
   let endsWithNewline = true;
   let code = 0;
@@ -161,7 +213,7 @@ async function main(argv: string[]): Promise<number> {
       model: config.model,
       systemPrompt,
       userMessage: prompt,
-      registry: createDefaultRegistry(),
+      registry,
       gate,
       workspace,
       maxTurns: parsed.maxTurns,
@@ -176,6 +228,7 @@ async function main(argv: string[]): Promise<number> {
             await activeSession.store.append(activeSession.id, message);
           }
         : undefined,
+      runSubagent,
     })) {
       switch (event.type) {
         case "text_delta":

@@ -141,6 +141,9 @@ test("parses plan and json modes", () => {
   assert.equal(parseArgs(["--plan", "--yolo", "hi"]).kind, "error");
   assert.equal(parseArgs(["--plan", "--read-only", "hi"]).kind, "error");
   assert.equal(parseArgs(["--json", "--replay", "trace.jsonl"]).kind, "error");
+  const plugins = parseArgs(["--plugin", "a.mjs", "--plugin", "b.mjs", "hi"]);
+  assert.equal(plugins.kind, "run");
+  if (plugins.kind === "run") assert.deepEqual(plugins.plugins, ["a.mjs", "b.mjs"]);
 });
 
 test("rejects conflicting session and replay flags", () => {

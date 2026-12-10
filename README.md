@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M3 安全与交互已完成** —— 在 M2 之上增加了路径越界测试、命令 denylist、写操作 diff 预览、plan 模式与非交互 `--json` 输出。
+当前进度：**M4 扩展与评测已完成** —— 在 M3 之上增加了插件式工具 API、`subagent` 工具，以及可一键运行 5 个任务的 eval runner/报告。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 85 个测试
+pnpm test        # 89 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
@@ -35,7 +35,7 @@ echo "say hi" | pnpm byt
 ## 工具与权限
 
 内置工具：`read_file`、`write_file`、`edit_file`、`list_dir`、`glob`、`grep`、
-`run_command`、`todo_write`。所有路径都被限制在工作区内（含 symlink 解析）。
+`run_command`、`todo_write`、`subagent`。所有路径都被限制在工作区内（含 symlink 解析）。
 
 默认权限为 `ask`：只读工具直接执行，写文件/跑命令会在终端询问
 `[y]es / [a]lways / [N]o`。`a` 只记住当前会话中的同一个操作。
@@ -47,6 +47,7 @@ pnpm byt --yolo "修好测试"                    # 全部放行（谨慎）
 pnpm byt --json -p "总结这次改动"              # CI：单行 JSON 结果
 pnpm byt --allow "run_command:pnpm test" "跑测试"  # 精确放行
 pnpm byt -p "总结 README"                     # 非交互：危险操作会被拒绝
+pnpm byt --plugin ./my-tools.mjs "用自定义工具" # 加载插件（可重复）
 ```
 
 `--print`（`-p`）下不会弹出审批；未在 `--allow` 中的写操作会被拒绝并作为工具错误返回给模型。
@@ -98,3 +99,38 @@ pnpm byt --replay ~/.byt-harness/sessions/<id>/trace.jsonl
 上下文超阈值时，主循环把较早历史压成结构化摘要（用户请求、助手结论、工具调用与结果），
 保留最近消息原文；完整 transcript 仍保留在会话目录。进程被 kill 后，加载时会补齐缺失的
 tool 结果并跳过截断的 JSONL 行，因此可以继续运行。
+
+## 插件、subagent 与评测
+
+插件模块导出 `createTools(api)`（或默认函数），返回工具数组；`api` 提供 `z`、
+`defineTool`、`ToolError`。插件路径用 `--plugin` 传入，示例：
+
+```js
+// my-tools.mjs
+export function createTools({ z, defineTool }) {
+  return [defineTool({
+    name: "word_count",
+    description: "Count words in a file",
+    readOnly: true,
+    parameters: z.object({ path: z.string() }),
+    async execute({ path }, ctx) {
+      const fs = await import("node:fs/promises");
+      const text = await fs.readFile(ctx.workspace.resolve(path), "utf8");
+      return String(text.trim().split(/\s+/).length);
+    },
+  })];
+}
+```
+
+`subagent` 把独立子任务交给一个没有对话历史、共享工作区的子 agent，返回简洁结果；
+它适合并行调研或自包含修改，子 agent 仍受同一权限门约束。
+
+评测任务位于 `evals/tasks/<name>/`，包含 `task.md`、可选的 `workspace/` 与 `setup.sh`，
+以及 `verify.sh`。运行：
+
+```bash
+export BYT_API_KEY=...
+pnpm eval                         # 全部任务，通过率/token/轮数报表
+pnpm eval --task fix-add          # 单个任务
+pnpm eval --json                  # 机器可读报告
+```
