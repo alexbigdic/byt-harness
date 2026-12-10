@@ -4,6 +4,7 @@ import { globTool, grepTool } from "./search.js";
 import { runCommandTool } from "./shell.js";
 import { todoWriteTool } from "./todo.js";
 import { subagentTool } from "./subagent.js";
+import { writeXlsxTool } from "./office.js";
 
 export function createDefaultRegistry(): ToolRegistry {
   return new ToolRegistry([
@@ -16,6 +17,7 @@ export function createDefaultRegistry(): ToolRegistry {
     runCommandTool,
     todoWriteTool,
     subagentTool,
+    writeXlsxTool,
   ]);
 }
 

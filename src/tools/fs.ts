@@ -201,9 +201,9 @@ function formatLines(
   return capOutput(`${header}\n${selected}${footer}`);
 }
 
-async function atomicWrite(abs: string, content: string): Promise<void> {
+export async function atomicWrite(abs: string, content: string | Buffer): Promise<void> {
   const temp = `${abs}.tmp-${process.pid}-${randomUUID()}`;
-  await writeFile(temp, content, "utf8");
+  await writeFile(temp, content);
   await rename(temp, abs);
 }
 
