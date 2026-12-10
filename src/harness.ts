@@ -1,0 +1,239 @@
+import { randomUUID } from "node:crypto";
+import { buildSystemPrompt } from "./agent/prompt.js";
+import { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
+import type {
+  ChatMessage,
+  Provider,
+  Usage,
+} from "./providers/types.js";
+import { PermissionGate, type PermissionGateOptions } from "./permissions.js";
+import { repairHistory } from "./session/history.js";
+import { SessionStore } from "./session/store.js";
+import type { TraceSink } from "./trace.js";
+import { createDefaultRegistry } from "./tools/index.js";
+import { ToolRegistry } from "./tools/registry.js";
+import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
+import { Workspace } from "./workspace.js";
+
+export interface HarnessOptions {
+  provider: Provider;
+  model: string;
+  /** Workspace root, or a pre-opened Workspace. */
+  workspace?: string | Workspace;
+  /** Defaults to the built-in tool registry. */
+  registry?: ToolRegistry | Tool[];
+  /** Defaults to a read-only gate. Pass `{ mode: "yolo" }` for automation. */
+  permission?: PermissionGate | PermissionGateOptions;
+  systemPrompt?: string;
+  contextWindow?: number;
+  maxTurns?: number;
+  maxTokens?: number;
+  temperature?: number;
+  trace?: TraceSink;
+  /** A store enables `sessionId` persistence. Library default: no persistence. */
+  sessionStore?: SessionStore | null;
+}
+
+export interface HarnessRunOptions {
+  history?: ChatMessage[];
+  sessionId?: string;
+  signal?: AbortSignal;
+  maxTurns?: number;
+  onEvent?: (event: AgentEvent) => void | Promise<void>;
+  onMessage?: (message: ChatMessage) => void | Promise<void>;
+}
+
+export interface HarnessRunResult {
+  ok: boolean;
+  text: string;
+  messages: ChatMessage[];
+  session: string | null;
+  turns: number;
+  usage: Usage | null;
+  error: Error | null;
+}
+
+/**
+ * A reusable, embeddable harness instance. The CLI is one client of this
+ * runtime; HTTP servers, editors and MCP hosts can use the same facade.
+ */
+export class Harness {
+  readonly provider: Provider;
+  readonly model: string;
+  readonly workspace: Workspace;
+  readonly registry: ToolRegistry;
+  readonly gate: PermissionGate;
+  readonly systemPrompt: string;
+  readonly sessionStore: SessionStore | null;
+  readonly contextWindow: number;
+  readonly maxTurns: number;
+  readonly maxTokens?: number;
+  readonly temperature?: number;
+  readonly trace?: TraceSink;
+
+  constructor(options: HarnessOptions) {
+    this.provider = options.provider;
+    this.model = options.model;
+    this.workspace =
+      options.workspace instanceof Workspace
+        ? options.workspace
+        : new Workspace(options.workspace ?? process.cwd());
+    this.registry =
+      options.registry instanceof ToolRegistry
+        ? options.registry
+        : Array.isArray(options.registry)
+          ? new ToolRegistry(options.registry)
+          : createDefaultRegistry();
+    this.gate =
+      options.permission instanceof PermissionGate
+        ? options.permission
+        : new PermissionGate(options.permission ?? { mode: "read-only" });
+    this.sessionStore = options.sessionStore ?? null;
+    this.contextWindow = options.contextWindow ?? 128_000;
+    this.maxTurns = options.maxTurns ?? 50;
+    this.maxTokens = options.maxTokens;
+    this.temperature = options.temperature;
+    this.trace = options.trace;
+    this.systemPrompt =
+      options.systemPrompt ??
+      buildSystemPrompt({ workspace: this.workspace.root, mode: this.gate.permissionMode });
+  }
+
+  get permissionMode() {
+    return this.gate.permissionMode;
+  }
+
+  async createSession(title = "untitled"): Promise<string> {
+    if (!this.sessionStore) throw new Error("Harness has no sessionStore");
+    const meta = await this.sessionStore.create({
+      workspace: this.workspace.root,
+      model: this.model,
+      title,
+    });
+    return meta.id;
+  }
+
+  async listSessions() {
+    return this.sessionStore ? this.sessionStore.list() : [];
+  }
+
+  /**
+   * Streams normalized agent events. The caller owns the iterator and may
+   * stop early; a `sessionId` requires a configured SessionStore.
+   */
+  async *stream(
+    prompt: string,
+    options: HarnessRunOptions = {},
+  ): AsyncGenerator<AgentEvent, void, void> {
+    if (prompt.trim() === "") throw new Error("prompt must not be empty");
+    let history = options.history;
+    let sessionId = options.sessionId;
+    let onMessage = options.onMessage;
+
+    if (sessionId !== undefined) {
+      if (!this.sessionStore) throw new Error("sessionId requires a sessionStore");
+      const loaded = await this.sessionStore.load(sessionId);
+      history = history ?? repairHistory(loaded.messages.filter((message) => message.role !== "system"));
+      onMessage = async (message) => {
+        await this.sessionStore!.append(sessionId!, message);
+        await options.onMessage?.(message);
+      };
+    }
+    const childRegistry = new ToolRegistry(this.registry.list().filter((tool) => tool.name !== "subagent"));
+    const signal = options.signal ?? new AbortController().signal;
+    const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
+      let text = "";
+      let turns = 0;
+      let usage: Usage | undefined = undefined;
+      for await (const event of runAgent({
+        provider: this.provider,
+        model: this.model,
+        systemPrompt: [
+          "You are a focused subagent. Complete the assignment using tools, then return a concise result.",
+          "",
+          this.systemPrompt,
+        ].join("\n"),
+        userMessage: request.prompt,
+        registry: childRegistry,
+        gate: this.gate,
+        workspace: this.workspace,
+        maxTurns: request.maxTurns ?? 12,
+        maxTokens: this.maxTokens,
+        temperature: this.temperature,
+        signal,
+        contextWindow: this.contextWindow,
+      })) {
+        if (event.type === "text_delta") text += event.text;
+        else if (event.type === "turn") turns += 1;
+        else if (event.type === "usage") {
+          usage = addUsage(usage, event.usage);
+        } else if (event.type === "error") {
+          throw event.error;
+        }
+      }
+      return { text: text.trim() || "(no text)", turns, usage };
+    };
+
+    for await (const event of runAgent({
+      provider: this.provider,
+      model: this.model,
+      systemPrompt: this.systemPrompt,
+      userMessage: prompt,
+      registry: this.registry,
+      gate: this.gate,
+      workspace: this.workspace,
+      maxTurns: options.maxTurns ?? this.maxTurns,
+      maxTokens: this.maxTokens,
+      temperature: this.temperature,
+      signal,
+      trace: this.trace,
+      history,
+      contextWindow: this.contextWindow,
+      onMessage,
+      runSubagent,
+    })) {
+      await options.onEvent?.(event);
+      yield event;
+    }
+    if (sessionId !== undefined) {
+      await this.sessionStore?.touch(sessionId);
+    }
+  }
+
+  async run(prompt: string, options: HarnessRunOptions = {}): Promise<HarnessRunResult> {
+    let text = "";
+    let messages: ChatMessage[] = [];
+    let usage: Usage | null = null;
+    let turns = 0;
+    let error: Error | null = null;
+    for await (const event of this.stream(prompt, options)) {
+      if (event.type === "text_delta") text += event.text;
+      else if (event.type === "turn") turns += 1;
+      else if (event.type === "usage") {
+        usage = addUsage(usage ?? undefined, event.usage);
+      } else if (event.type === "done") messages = event.messages;
+      else if (event.type === "error") error = event.error;
+    }
+    return {
+      ok: error === null && messages.length > 0,
+      text,
+      messages,
+      session: options.sessionId ?? null,
+      turns,
+      usage,
+      error,
+    };
+  }
+}
+
+export function createHarness(options: HarnessOptions): Harness {
+  return new Harness(options);
+}
+
+function addUsage(current: Usage | undefined, next: Usage): Usage {
+  return {
+    promptTokens: (current?.promptTokens ?? 0) + next.promptTokens,
+    completionTokens: (current?.completionTokens ?? 0) + next.completionTokens,
+    totalTokens: (current?.totalTokens ?? 0) + next.totalTokens,
+  };
+}

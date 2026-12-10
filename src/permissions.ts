@@ -32,6 +32,10 @@ export class PermissionGate {
   private readonly exactKeys = new Set<string>();
   private readonly approver: Approver | undefined;
 
+  get permissionMode(): PermissionMode {
+    return this.mode;
+  }
+
   constructor(options: PermissionGateOptions) {
     this.mode = options.mode;
     this.allowPatterns = [...(options.allowPatterns ?? [])];

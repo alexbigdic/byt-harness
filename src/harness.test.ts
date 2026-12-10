@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { z } from "zod";
+import { Harness } from "./harness.js";
+import { PermissionGate } from "./permissions.js";
+import { SessionStore } from "./session/store.js";
+import { createTempWorkspace, ScriptedProvider } from "./test-helpers.js";
+import { defineTool, type Tool } from "./tools/types.js";
+import { ToolRegistry } from "./tools/registry.js";
+
+function echoTool(): Tool {
+  return defineTool({
+    name: "echo",
+    description: "Echo text",
+    readOnly: true,
+    parameters: z.object({ text: z.string() }),
+    async execute({ text }) {
+      return text;
+    },
+  });
+}
+
+test("Harness runs a text-only turn", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const harness = new Harness({
+      provider: new ScriptedProvider([
+        [
+          { type: "text_delta", text: "hello" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      model: "test-model",
+      workspace: workspace.root,
+      permission: { mode: "read-only" },
+    });
+    const result = await harness.run("hi");
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "hello");
+    assert.equal(result.turns, 1);
+    assert.equal(result.error, null);
+    assert.equal(result.messages.at(-1)?.role, "assistant");
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("Harness executes tools and exposes normalized events", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call_delta",
+          index: 0,
+          id: "call_1",
+          name: "echo",
+          argumentsDelta: '{"text":"from-tool"}',
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text_delta", text: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [echoTool()],
+      permission: { mode: "yolo" },
+    });
+    const events: string[] = [];
+    const result = await harness.run("use the tool", {
+      onEvent: (event) => {
+        events.push(event.type);
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "done");
+    assert.equal(result.turns, 2);
+    assert.ok(events.includes("tool_start"));
+    assert.ok(events.includes("tool_decision"));
+    assert.ok(events.includes("tool_result"));
+    assert.equal(provider.requests.length, 2);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("Harness denies writes by default and reports the tool error", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const write = defineTool({
+      name: "write",
+      description: "Write a file",
+      readOnly: false,
+      parameters: z.object({ text: z.string() }),
+      async execute() {
+        return "written";
+      },
+    });
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call_delta",
+          index: 0,
+          id: "call_1",
+          name: "write",
+          argumentsDelta: '{"text":"x"}',
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text_delta", text: "stopped" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [write],
+      permission: { mode: "read-only" },
+    });
+    const result = await harness.run("write");
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "stopped");
+    assert.equal(provider.requests.length, 2);
+    const toolMessages = result.messages.filter((message) => message.role === "tool");
+    assert.match(String(toolMessages[0]?.content), /permission denied/);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("Harness persists and resumes a session", async () => {
+  const workspace = await createTempWorkspace();
+  const sessionDir = await createTempWorkspace();
+  try {
+    const store = new SessionStore(sessionDir.root);
+    const harness = new Harness({
+      provider: new ScriptedProvider([
+        [
+          { type: "text_delta", text: "first" },
+          { type: "finish", reason: "stop" },
+        ],
+        [
+          { type: "text_delta", text: "second" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      model: "test-model",
+      workspace: workspace.root,
+      permission: { mode: "read-only" },
+      sessionStore: store,
+    });
+    const sessionId = await harness.createSession("test session");
+    const first = await harness.run("one", { sessionId });
+    assert.equal(first.ok, true);
+    const second = await harness.run("two", { sessionId });
+    assert.equal(second.ok, true);
+
+    const loaded = await store.load(sessionId);
+    const texts = loaded.messages.map((message) => `${message.role}:${message.content ?? ""}`);
+    assert.ok(texts.includes("user:one"));
+    assert.ok(texts.includes("assistant:first"));
+    assert.ok(texts.includes("user:two"));
+    assert.ok(texts.includes("assistant:second"));
+  } finally {
+    await workspace.cleanup();
+    await sessionDir.cleanup();
+  }
+});
+
+test("Harness accepts an explicit PermissionGate", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const gate = new PermissionGate({ mode: "plan" });
+    const harness = new Harness({
+      provider: new ScriptedProvider([
+        [
+          { type: "text_delta", text: "ok" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      model: "test-model",
+      workspace: workspace.root,
+      permission: gate,
+    });
+    assert.equal(harness.permissionMode, "plan");
+    assert.equal((await harness.run("hi")).ok, true);
+  } finally {
+    await workspace.cleanup();
+  }
+});

@@ -1,0 +1,51 @@
+export {
+  Harness,
+  createHarness,
+  type HarnessOptions,
+  type HarnessRunOptions,
+  type HarnessRunResult,
+} from "./harness.js";
+export { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
+export { buildSystemPrompt } from "./agent/prompt.js";
+export {
+  ConfigError,
+  DEFAULT_BASE_URL,
+  DEFAULT_MODEL,
+  DEFAULT_SYSTEM_PROMPT,
+  loadConfig,
+  requireApiKeyForRemote,
+  type Config,
+  type FileConfig,
+} from "./config.js";
+export {
+  PermissionGate,
+  type Approval,
+  type Approver,
+  type PermissionDecision,
+  type PermissionGateOptions,
+  type PermissionMode,
+  type PermissionRequest,
+} from "./permissions.js";
+export {
+  OpenAIProvider,
+  openCodeSessionHeaders,
+  ProviderHttpError,
+  type OpenAIProviderOptions,
+} from "./providers/openai.js";
+export type {
+  ChatMessage,
+  ChatRequest,
+  Provider,
+  StreamEvent,
+  ToolCall,
+  ToolDefinition,
+  Usage,
+} from "./providers/types.js";
+export { JsonlTrace, type TraceSink } from "./trace.js";
+export { SessionStore, SessionNotFoundError, type SessionMeta } from "./session/store.js";
+export { Workspace, WorkspaceError } from "./workspace.js";
+export { ToolRegistry } from "./tools/registry.js";
+export { createDefaultRegistry } from "./tools/index.js";
+export { loadToolPlugin, registerToolPlugins, type ToolPluginApi } from "./tools/plugin.js";
+export { defineTool, ToolError, type Tool, type ToolContext, type TodoItem } from "./tools/types.js";
+export { replayTrace } from "./session/replay.js";

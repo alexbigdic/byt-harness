@@ -2,16 +2,47 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M4 扩展与评测已完成** —— 在 M3 之上增加了插件式工具 API、`subagent` 工具，以及可一键运行 5 个任务的 eval runner/报告。
+当前进度：**M5 公开库与 headless runtime 已完成** —— CLI 仍是主要入口，同时提供可嵌入的 `Harness` API、类型声明和包导出。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 89 个测试
+pnpm test        # 95 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 ```
+
+## 作为库使用
+
+```ts
+import { Harness, OpenAIProvider } from "byt-harness";
+
+const harness = new Harness({
+  provider: new OpenAIProvider({
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: process.env.BYT_API_KEY,
+  }),
+  model: "gpt-4o-mini",
+  workspace: process.cwd(),
+  // 库默认 read-only；自动化任务显式选择 yolo/allowlist/ask。
+  permission: { mode: "yolo" },
+});
+
+const result = await harness.run("修好测试并说明改了什么");
+console.log(result.ok, result.text, result.usage);
+```
+
+流式消费事件：
+
+```ts
+for await (const event of harness.stream("检查项目结构")) {
+  if (event.type === "text_delta") process.stdout.write(event.text);
+}
+```
+
+`Harness` 可以注入自定义 `Provider`、`ToolRegistry`、`PermissionGate`、`SessionStore`
+和 `TraceSink`；传入 `sessionId` 时会从会话存储恢复历史并持久化新消息。
 
 ## 使用
 
