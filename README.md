@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.8 DOCX 写入已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.9 PDF 读取已完成（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 138 个测试
+pnpm test        # 140 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -24,6 +24,7 @@ pnpm byt doctor
 
 `init` 写入 `~/.byt-harness/config.json`（权限 600，默认不覆盖；`--force` 才替换），
 不会自动把环境变量里的 key 写进文件；`doctor` 检查 Node 版本、配置文件权限、API key、
+PDF 提取工具、
 工作区可写性、会话目录和 OS 沙箱，有阻断问题时退出码为 1。
 
 ## 作为库使用
@@ -62,7 +63,9 @@ Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 
 
 `read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个
 工作表为制表符分隔文本，PPTX 按页提取标题/正文；无需额外 Python/Office 依赖，
-压缩包解压有大小上限。
+压缩包解压有大小上限。`.pdf` 通过可选的 `pdftotext`（Poppler）提取文本：
+macOS `brew install poppler`，Debian/Ubuntu `apt install poppler-utils`；未安装时
+返回明确错误，不影响其他格式。
 
 工作区根目录存在 `AGENTS.md` 或 `CLAUDE.md` 时，会自动作为项目指令加入 system prompt
 （最多 16 KiB）；适合放构建命令、代码规范和禁区。指令文件必须位于工作区内，

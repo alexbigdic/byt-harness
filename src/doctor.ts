@@ -1,5 +1,6 @@
 import { constants, access, mkdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import {
   ConfigError,
@@ -95,6 +96,13 @@ export async function collectDoctorReport(options: DoctorOptions = {}): Promise<
     add("sessions", "ok", store.root);
   } catch (error) {
     add("sessions", "fail", `${sessionsDir}: ${errorMessage(error)}`);
+  }
+
+  const pdftotext = spawnSync("pdftotext", ["-v"], { stdio: "ignore" });
+  if (pdftotext.error || pdftotext.status !== 0) {
+    add("pdf", "warn", "pdftotext not found; PDF read unavailable (install poppler)");
+  } else {
+    add("pdf", "ok", "pdftotext available");
   }
 
   if (env.BYT_SANDBOX === "off") {

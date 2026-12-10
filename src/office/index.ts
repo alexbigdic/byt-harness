@@ -17,3 +17,5 @@ export function extractOfficeText(path: string, data: Buffer): string {
   if (extension === ".pptx") return extractPptxText(data);
   throw new Error(`Unsupported office extension: ${extension}`);
 }
+
+export { extractPdfText, PdfExtractionError } from "./pdf.js";

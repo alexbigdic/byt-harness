@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { extractOfficeText, isOfficePath } from "../office/index.js";
+import { extractOfficeText, extractPdfText, isOfficePath } from "../office/index.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -24,8 +24,9 @@ const readSchema = z.object({
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Read a UTF-8 text file, or extract text from a .docx/.xlsx/.pptx office document. " +
-    "Returns a header with the line range and the selected lines.",
+    "Read a UTF-8 text file, or extract text from .docx/.xlsx/.pptx office documents " +
+    "or .pdf files (PDF requires pdftotext from Poppler). Returns a header with the " +
+    "line range and the selected lines.",
   readOnly: true,
   parameters: readSchema,
   async execute(input, ctx) {
@@ -34,7 +35,8 @@ export const readFileTool = defineTool({
     if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
     const rel = ctx.workspace.relative(abs);
     const office = isOfficePath(abs);
-    const maxBytes = office ? MAX_OFFICE_BYTES : MAX_READ_BYTES;
+    const pdf = input.path.toLowerCase().endsWith(".pdf");
+    const maxBytes = office || pdf ? MAX_OFFICE_BYTES : MAX_READ_BYTES;
     if (info.size > maxBytes) {
       throw new ToolError(`File is too large (${info.size} bytes); maximum is ${maxBytes}`);
     }
@@ -49,6 +51,16 @@ export const readFileTool = defineTool({
         );
       }
       return formatLines(rel, text, input.offset, input.limit, "extracted text");
+    }
+
+    if (pdf) {
+      try {
+        return formatLines(rel, await extractPdfText(abs), input.offset, input.limit, "extracted text");
+      } catch (error) {
+        throw new ToolError(
+          `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     const content = await readFile(abs, "utf8");
