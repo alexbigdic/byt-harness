@@ -2,20 +2,20 @@
 
 > 定位：一个**模型无关的 agent harness**——负责「模型 ↔ 工具 ↔ 上下文 ↔ 权限 ↔ 会话」的运行时，而不是某个具体 agent 产品。CLI 优先，先服务编码任务。
 
-## 1. 假设（待确认）
+## 1. 定位与约束（已确认）
 
-- 单用户本地使用；首个场景是编码/仓库操作。
+- 单用户本地优先；核心场景是编码/仓库操作，同时覆盖办公文档读写。
 - TypeScript + Node 22+（本机 Node v26.13.1，pnpm 11.28.5）。
 - 模型通过 OpenAI-compatible 接口接入，可配 `baseURL/model/apiKey`；Anthropic 适配器后置。
-- 单进程 CLI；暂不做服务端/多租户。
+- 单进程 CLI；本地 HTTP server 与 TUI 已接入，仍不做云端/多租户。
 
-## 2. 非目标（v0.1）
+## 2. 当前非目标
 
-- Web UI、多用户、云端会话。
+- 公开发布 npm（按用户要求暂缓，先打磨）。
+- 云端会话、多租户、托管服务。
 - 向量记忆 / RAG。
-- 多 agent 编排（只预留 subagent 工具接口）。
-- MCP 接入（放到 M4 之后）。
-- 真沙箱隔离（先做权限门 + 工作区 jail；macOS `sandbox-exec` 后置）。
+- 完整多 agent 编排（已有单层 subagent，并行编排后置）。
+- 虚拟机级隔离（已有 OS 沙箱与权限门，VM/容器隔离后置）。
 
 ## 3. 核心设计
 
@@ -36,10 +36,13 @@ input → 组装上下文(system + 历史 + 压缩摘要 + 工作区信息)
 |---|---|
 | `read_file` | 带行号、支持 offset/limit |
 | `write_file` | 写临时文件后 rename，避免半写 |
+| `write_docx` / `write_xlsx` / `write_pptx` | 生成 Word / Excel / 演示文稿 |
 | `edit_file` | 精确字符串替换，失败给出最近似片段 |
 | `list_dir` / `glob` / `grep` | 只读检索 |
 | `run_command` | 工作目录内执行，默认需审批 |
 | `todo_write` | 会话内待办，用于长任务 |
+| `subagent` | 单层子任务，隔离上下文 |
+| `mcp_*` / 插件工具 | 外部 MCP server 与本地插件 |
 
 工具 schema 用 zod 定义并自动生成 JSON Schema；工具实现与注册表解耦，为插件化做准备。
 
