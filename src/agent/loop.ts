@@ -1,0 +1,275 @@
+import type { PermissionDecision, PermissionGate } from "../permissions.js";
+import type { ChatMessage, Provider, ToolCall, Usage } from "../providers/types.js";
+import type { ToolRegistry } from "../tools/registry.js";
+import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
+import type { TraceSink } from "../trace.js";
+import type { Workspace } from "../workspace.js";
+
+export interface AgentRunOptions {
+  provider: Provider;
+  model: string;
+  systemPrompt: string;
+  userMessage: string;
+  registry: ToolRegistry;
+  gate: PermissionGate;
+  workspace: Workspace;
+  maxTurns?: number;
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+  trace?: TraceSink;
+}
+
+export type AgentEvent =
+  | { type: "turn"; index: number }
+  | { type: "text_delta"; text: string }
+  | { type: "tool_start"; id: string; name: string; input: unknown }
+  | { type: "tool_decision"; id: string; name: string; decision: PermissionDecision }
+  | { type: "tool_result"; id: string; name: string; ok: boolean; content: string }
+  | { type: "usage"; usage: Usage }
+  | { type: "done"; messages: ChatMessage[] }
+  | { type: "error"; error: Error };
+
+interface ToolCallAccumulator {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+interface PreparedCall {
+  call: ToolCall;
+  input?: unknown;
+  tool?: Tool;
+  decision?: PermissionDecision;
+  error?: string;
+}
+
+const MAX_TOOL_RESULT_CHARS = 40_000;
+const MAX_TRACE_RESULT_CHARS = 4_000;
+
+export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentEvent, void, void> {
+  const signal = options.signal ?? new AbortController().signal;
+  const todos: TodoStore = { items: [] };
+  const maxTurns = options.maxTurns ?? 50;
+  const messages: ChatMessage[] = [
+    { role: "system", content: options.systemPrompt },
+    { role: "user", content: options.userMessage },
+  ];
+  const definitions = options.registry.definitions();
+
+  for (let turn = 0; turn < maxTurns; turn += 1) {
+    if (signal.aborted) {
+      yield { type: "error", error: abortError() };
+      return;
+    }
+    yield { type: "turn", index: turn };
+
+    const assistantText: string[] = [];
+    const accumulators = new Map<number, ToolCallAccumulator>();
+    try {
+      for await (const event of options.provider.stream({
+        model: options.model,
+        messages,
+        tools: definitions,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature,
+        signal,
+      })) {
+        if (event.type === "text_delta") {
+          assistantText.push(event.text);
+          yield { type: "text_delta", text: event.text };
+        } else if (event.type === "tool_call_delta") {
+          const accumulator = accumulators.get(event.index) ?? {
+            id: "",
+            name: "",
+            arguments: "",
+          };
+          if (event.id) accumulator.id = event.id;
+          if (event.name) accumulator.name += event.name;
+          if (event.argumentsDelta) accumulator.arguments += event.argumentsDelta;
+          accumulators.set(event.index, accumulator);
+        } else if (event.type === "usage") {
+          yield { type: "usage", usage: event.usage };
+        } else if (event.type === "error") {
+          options.trace?.write({ type: "error", message: event.error.message });
+          yield { type: "error", error: event.error };
+          return;
+        }
+      }
+    } catch (error) {
+      const normalized = toError(error);
+      options.trace?.write({ type: "error", message: normalized.message });
+      yield { type: "error", error: normalized };
+      return;
+    }
+
+    const text = assistantText.join("");
+    const toolCalls = assembleToolCalls(accumulators);
+    const assistantMessage: ChatMessage = {
+      role: "assistant",
+      content: text === "" ? null : text,
+    };
+    if (toolCalls.length > 0) assistantMessage.tool_calls = toolCalls;
+    messages.push(assistantMessage);
+    options.trace?.write({
+      type: "assistant",
+      content: text,
+      tool_calls: toolCalls.map((call) => ({
+        id: call.id,
+        name: call.function.name,
+        arguments: call.function.arguments,
+      })),
+    });
+
+    if (toolCalls.length === 0) {
+      yield { type: "done", messages };
+      return;
+    }
+
+    const prepared: PreparedCall[] = [];
+    for (const call of toolCalls) {
+      if (signal.aborted) {
+        yield { type: "error", error: abortError() };
+        return;
+      }
+      const name = call.function.name;
+      const rawArguments = call.function.arguments || "{}";
+      let input: unknown;
+      try {
+        input = rawArguments.trim() === "" ? {} : JSON.parse(rawArguments);
+      } catch (error) {
+        prepared.push({ call, error: `Invalid JSON arguments: ${errorText(error)}` });
+        continue;
+      }
+      const tool = options.registry.get(name);
+      if (!tool) {
+        prepared.push({ call, error: `Unknown tool: ${name || "(missing name)"}` });
+        continue;
+      }
+
+      yield { type: "tool_start", id: call.id, name, input };
+      let decision: PermissionDecision;
+      try {
+        decision = await options.gate.check({
+          tool: name,
+          readOnly: tool.readOnly,
+          key: tool.permissionKey(input),
+          input,
+          summary: previewInput(input),
+        });
+      } catch (error) {
+        const normalized = toError(error);
+        options.trace?.write({ type: "error", message: normalized.message });
+        yield { type: "error", error: normalized };
+        return;
+      }
+      options.trace?.write({
+        type: "tool_decision",
+        id: call.id,
+        name,
+        allowed: decision.allowed,
+        reason: decision.reason,
+        source: decision.source,
+      });
+      yield { type: "tool_decision", id: call.id, name, decision };
+      prepared.push({ call, input, tool, decision });
+    }
+
+    const context: ToolContext = { workspace: options.workspace, signal, todos };
+    const allowed = prepared.filter(
+      (entry): entry is PreparedCall & { input: unknown; tool: Tool; decision: PermissionDecision } =>
+        entry.tool !== undefined && entry.decision?.allowed === true && entry.error === undefined,
+    );
+
+    const results = new Map<string, { ok: boolean; content: string }>();
+    const runOne = async (entry: PreparedCall & { input: unknown; tool: Tool }): Promise<void> => {
+      try {
+        const content = await options.registry.execute(
+          entry.call.function.name,
+          entry.input,
+          context,
+        );
+        results.set(entry.call.id, { ok: true, content });
+      } catch (error) {
+        results.set(entry.call.id, { ok: false, content: `Error: ${errorText(error)}` });
+      }
+    };
+
+    if (allowed.length > 0) {
+      if (allowed.every((entry) => entry.tool.readOnly)) {
+        await Promise.all(allowed.map(runOne));
+      } else {
+        for (const entry of allowed) await runOne(entry);
+      }
+    }
+    if (signal.aborted) {
+      yield { type: "error", error: abortError() };
+      return;
+    }
+
+    for (const entry of prepared) {
+      const name = entry.call.function.name;
+      const result = entry.error
+        ? { ok: false, content: `Error: ${entry.error}` }
+        : entry.decision?.allowed === false
+          ? { ok: false, content: `Error: permission denied: ${entry.decision.reason}` }
+          : results.get(entry.call.id) ?? { ok: false, content: "Error: tool was not executed" };
+      const content = truncate(result.content, MAX_TOOL_RESULT_CHARS);
+      messages.push({ role: "tool", tool_call_id: entry.call.id, content });
+      options.trace?.write({
+        type: "tool_result",
+        id: entry.call.id,
+        name,
+        ok: result.ok,
+        content: truncate(result.content, MAX_TRACE_RESULT_CHARS),
+      });
+      yield { type: "tool_result", id: entry.call.id, name, ok: result.ok, content };
+    }
+  }
+
+  const error = new Error(`Reached max turns (${maxTurns}) without a final answer.`);
+  options.trace?.write({ type: "error", message: error.message });
+  yield { type: "error", error };
+}
+
+function assembleToolCalls(accumulators: Map<number, ToolCallAccumulator>): ToolCall[] {
+  return [...accumulators.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([index, accumulator]) => ({
+      id: accumulator.id || `call_${index}`,
+      type: "function" as const,
+      function: {
+        name: accumulator.name,
+        arguments: accumulator.arguments,
+      },
+    }));
+}
+
+function previewInput(input: unknown): string {
+  try {
+    const text = JSON.stringify(input);
+    return truncate(text ?? String(input), 400);
+  } catch {
+    return truncate(String(input), 400);
+  }
+}
+
+function truncate(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit)}\n[truncated at ${limit} characters]`;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function toError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  return new Error(String(error));
+}
+
+function abortError(): Error {
+  const error = new Error("Aborted");
+  error.name = "AbortError";
+  return error;
+}

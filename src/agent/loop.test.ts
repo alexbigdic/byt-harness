@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { access, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { PermissionGate } from "../permissions.js";
+import type { StreamEvent } from "../providers/types.js";
+import { createTempWorkspace, collectEvents, ScriptedProvider } from "../test-helpers.js";
+import { MemoryTrace } from "../trace.js";
+import { createDefaultRegistry } from "../tools/index.js";
+import { Workspace } from "../workspace.js";
+import { runAgent, type AgentEvent, type AgentRunOptions } from "./loop.js";
+
+function options(
+  provider: ScriptedProvider,
+  root: string,
+  overrides: Partial<AgentRunOptions> = {},
+): AgentRunOptions {
+  return {
+    provider,
+    model: "test-model",
+    systemPrompt: "system",
+    userMessage: "do the task",
+    registry: createDefaultRegistry(),
+    gate: new PermissionGate({ mode: "yolo" }),
+    workspace: new Workspace(root),
+    ...overrides,
+  };
+}
+
+function toolCallScript(
+  name: string,
+  args: string,
+  id = "call_1",
+): StreamEvent[] {
+  return [
+    { type: "tool_call_delta", index: 0, id, name, argumentsDelta: args },
+    { type: "finish", reason: "tool_calls" },
+  ];
+}
+
+function finalScript(text: string): StreamEvent[] {
+  return [
+    { type: "text_delta", text },
+    { type: "finish", reason: "stop" },
+  ];
+}
+
+test("runs a tool call, feeds the result back, and finishes", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "hello world\n");
+    const provider = new ScriptedProvider([
+      [
+        { type: "text_delta", text: "Reading." },
+        { type: "tool_call_delta", index: 0, id: "call_1", name: "read_file", argumentsDelta: '{"path":"a' },
+        { type: "tool_call_delta", index: 0, argumentsDelta: '.txt"}' },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      finalScript("Done."),
+    ]);
+
+    const events = await collectEvents(runAgent(options(provider, temp.root)));
+
+    const result = events.find((event) => event.type === "tool_result");
+    assert.ok(result && result.type === "tool_result");
+    assert.equal(result.ok, true);
+    assert.match(result.content, /hello world/);
+
+    assert.equal(provider.requests.length, 2);
+    const secondRequest = provider.requests[1]!;
+    const toolMessage = secondRequest.messages.find((message) => message.role === "tool");
+    assert.ok(toolMessage);
+    assert.equal(toolMessage.tool_call_id, "call_1");
+    assert.match(toolMessage.content ?? "", /hello world/);
+
+    const done = events.at(-1);
+    assert.ok(done && done.type === "done");
+    const finalText = events
+      .filter((event): event is Extract<AgentEvent, { type: "text_delta" }> => event.type === "text_delta")
+      .map((event) => event.text)
+      .join("");
+    assert.equal(finalText, "Reading.Done.");
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("denies modifying tools in read-only mode", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      toolCallScript("write_file", '{"path":"new.txt","content":"x"}'),
+      finalScript("Could not write."),
+    ]);
+
+    const events = await collectEvents(
+      runAgent(
+        options(provider, temp.root, { gate: new PermissionGate({ mode: "read-only" }) }),
+      ),
+    );
+
+    const result = events.find((event) => event.type === "tool_result");
+    assert.ok(result && result.type === "tool_result");
+    assert.equal(result.ok, false);
+    assert.match(result.content, /permission denied/);
+    await assert.rejects(access(join(temp.root, "new.txt")));
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("reports malformed tool arguments without executing", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      toolCallScript("read_file", '{"path":'),
+      finalScript("Retrying."),
+    ]);
+    const events = await collectEvents(runAgent(options(provider, temp.root)));
+    const result = events.find((event) => event.type === "tool_result");
+    assert.ok(result && result.type === "tool_result");
+    assert.equal(result.ok, false);
+    assert.match(result.content, /Invalid JSON arguments/);
+    assert.equal(provider.requests.length, 2);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("reports unknown tools", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      toolCallScript("nope", "{}"),
+      finalScript("Retrying."),
+    ]);
+    const events = await collectEvents(runAgent(options(provider, temp.root)));
+    const result = events.find((event) => event.type === "tool_result");
+    assert.ok(result && result.type === "tool_result");
+    assert.match(result.content, /Unknown tool: nope/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("stops at max turns", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([toolCallScript("list_dir", '{"path":"."}')]);
+    const events = await collectEvents(runAgent(options(provider, temp.root, { maxTurns: 1 })));
+    const error = events.at(-1);
+    assert.ok(error && error.type === "error");
+    assert.match(error.error.message, /max turns/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("honors an aborted signal before the first turn", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const controller = new AbortController();
+    controller.abort();
+    const provider = new ScriptedProvider([finalScript("never")]);
+    const events = await collectEvents(
+      runAgent(options(provider, temp.root, { signal: controller.signal })),
+    );
+    const error = events.at(-1);
+    assert.ok(error && error.type === "error");
+    assert.equal(error.error.name, "AbortError");
+    assert.equal(provider.requests.length, 0);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("runs multiple read-only tool calls in one turn", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "one.txt"), "one\n");
+    await writeFile(join(temp.root, "two.txt"), "two\n");
+    const provider = new ScriptedProvider([
+      [
+        { type: "tool_call_delta", index: 0, id: "call_1", name: "read_file", argumentsDelta: '{"path":"one.txt"}' },
+        { type: "tool_call_delta", index: 1, id: "call_2", name: "read_file", argumentsDelta: '{"path":"two.txt"}' },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      finalScript("Done."),
+    ]);
+    const events = await collectEvents(runAgent(options(provider, temp.root)));
+    const results = events.filter((event) => event.type === "tool_result");
+    assert.equal(results.length, 2);
+    assert.match(results[0]!.content, /one/);
+    assert.match(results[1]!.content, /two/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("records permission decisions in the trace", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      toolCallScript("write_file", '{"path":"new.txt","content":"x"}'),
+      finalScript("Blocked."),
+    ]);
+    const trace = new MemoryTrace();
+    await collectEvents(
+      runAgent(
+        options(provider, temp.root, {
+          gate: new PermissionGate({ mode: "read-only" }),
+          trace,
+        }),
+      ),
+    );
+    const decision = trace.events.find((event) => event.type === "tool_decision");
+    assert.ok(decision);
+    assert.equal(decision.allowed, false);
+    assert.equal(decision.source, "mode");
+  } finally {
+    await temp.cleanup();
+  }
+});

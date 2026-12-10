@@ -42,6 +42,43 @@ test("rejects missing and invalid values", () => {
   assert.equal(parseArgs(["--what"]).kind, "error");
 });
 
+test("parses harness options", () => {
+  const parsed = parseArgs([
+    "--read-only",
+    "-C",
+    "sub",
+    "--allow",
+    "run_command:pnpm test",
+    "--allow",
+    "write_file:src/*",
+    "--max-turns",
+    "3",
+    "--trace",
+    "run.jsonl",
+    "hi",
+  ]);
+  assert.equal(parsed.kind, "run");
+  if (parsed.kind !== "run") return;
+  assert.equal(parsed.workspace, "sub");
+  assert.equal(parsed.permissionMode, "read-only");
+  assert.deepEqual(parsed.allow, ["run_command:pnpm test", "write_file:src/*"]);
+  assert.equal(parsed.maxTurns, 3);
+  assert.equal(parsed.trace, "run.jsonl");
+});
+
+test("parses yolo mode and rejects conflicting modes", () => {
+  const yolo = parseArgs(["--yolo", "hi"]);
+  assert.equal(yolo.kind, "run");
+  if (yolo.kind === "run") assert.equal(yolo.permissionMode, "yolo");
+  assert.equal(parseArgs(["--yolo", "--read-only", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--read-only", "--yolo", "hi"]).kind, "error");
+});
+
+test("validates harness numeric options", () => {
+  assert.equal(parseArgs(["--max-turns", "0", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--max-turns", "x", "hi"]).kind, "error");
+});
+
 test("CLI prints help and version", () => {
   const help = spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", "--help"], {
     encoding: "utf8",

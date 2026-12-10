@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { createTempWorkspace } from "../test-helpers.js";
+import { Workspace } from "../workspace.js";
+import { globTool, grepTool } from "./search.js";
+import type { ToolContext } from "./types.js";
+
+function context(root: string): ToolContext {
+  return {
+    workspace: new Workspace(root),
+    signal: new AbortController().signal,
+    todos: { items: [] },
+  };
+}
+
+test("glob finds matching files and skips ignored directories", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await mkdir(join(temp.root, "src"), { recursive: true });
+    await mkdir(join(temp.root, "node_modules"), { recursive: true });
+    await writeFile(join(temp.root, "src", "a.ts"), "export const a = 1;\n");
+    await writeFile(join(temp.root, "src", "b.js"), "const b = 2;\n");
+    await writeFile(join(temp.root, "node_modules", "x.ts"), "ignored\n");
+    const ctx = context(temp.root);
+
+    const scoped = await globTool.execute({ pattern: "**/*.ts", path: "src" }, ctx);
+    assert.match(scoped, /src\/a\.ts/);
+    assert.doesNotMatch(scoped, /node_modules/);
+
+    const all = await globTool.execute({ pattern: "**/*.ts" }, ctx);
+    assert.match(all, /src\/a\.ts/);
+    assert.doesNotMatch(all, /node_modules/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("grep finds matches, respects globs, and skips ignored paths", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await mkdir(join(temp.root, "src"), { recursive: true });
+    await mkdir(join(temp.root, "node_modules"), { recursive: true });
+    await writeFile(join(temp.root, "src", "a.ts"), "const needle = 1;\n");
+    await writeFile(join(temp.root, "src", "b.js"), "// needle\n");
+    await writeFile(join(temp.root, "node_modules", "x.ts"), "needle\n");
+    const ctx = context(temp.root);
+
+    const all = await grepTool.execute({ pattern: "needle" }, ctx);
+    assert.match(all, /src\/a\.ts:1/);
+    assert.match(all, /src\/b\.js:1/);
+    assert.doesNotMatch(all, /node_modules/);
+
+    const onlyTs = await grepTool.execute({ pattern: "needle", glob: "*.ts" }, ctx);
+    assert.match(onlyTs, /src\/a\.ts/);
+    assert.doesNotMatch(onlyTs, /b\.js/);
+
+    const insensitive = await grepTool.execute({ pattern: "NEEDLE", ignore_case: true }, ctx);
+    assert.match(insensitive, /src\/a\.ts/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("grep reports no matches and rejects invalid regexes", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "hello\n");
+    const ctx = context(temp.root);
+    assert.match(await grepTool.execute({ pattern: "nope" }, ctx), /No matches/);
+    await assert.rejects(
+      grepTool.execute({ pattern: "(" }, ctx),
+      /Invalid regular expression/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});

@@ -1,13 +1,21 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { runAgent } from "./agent/loop.js";
+import { buildSystemPrompt } from "./agent/prompt.js";
 import { HELP, parseArgs } from "./args.js";
 import {
   ConfigError,
+  DEFAULT_SYSTEM_PROMPT,
   loadConfig,
   requireApiKeyForRemote,
 } from "./config.js";
+import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
 import { OpenAIProvider } from "./providers/openai.js";
-import type { ChatMessage } from "./providers/types.js";
+import { JsonlTrace } from "./trace.js";
+import { createDefaultRegistry } from "./tools/index.js";
+import { Workspace, WorkspaceError } from "./workspace.js";
 
 async function main(argv: string[]): Promise<number> {
   const parsed = parseArgs(argv);
@@ -39,46 +47,151 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
+  let workspace: Workspace;
+  try {
+    workspace = new Workspace(parsed.workspace ?? process.cwd());
+  } catch (error) {
+    if (error instanceof WorkspaceError) {
+      process.stderr.write(`byt: ${error.message}\n`);
+      return 2;
+    }
+    throw error;
+  }
+
+  const interactive = !parsed.print && process.stdin.isTTY === true;
+  const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey });
   const controller = new AbortController();
-  const removeSigint = installSigint(controller, !parsed.print);
+  const gate = new PermissionGate({
+    mode,
+    allowPatterns: parsed.allow,
+    approver: interactive ? (request) => askApproval(request, controller) : undefined,
+  });
+  const trace = parsed.trace === undefined ? undefined : new JsonlTrace(resolve(parsed.trace));
+  trace?.write({
+    type: "run_start",
+    model: config.model,
+    base_url: config.baseUrl,
+    workspace: workspace.root,
+    mode,
+    prompt,
+  });
+  const removeSigint = installSigint(controller, interactive);
 
-  const messages: ChatMessage[] = [
-    { role: "system", content: config.systemPrompt },
-    { role: "user", content: prompt },
-  ];
+  const systemPrompt =
+    config.systemPrompt === DEFAULT_SYSTEM_PROMPT
+      ? buildSystemPrompt({ workspace: workspace.root, mode })
+      : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
 
   let wroteText = false;
   let endsWithNewline = true;
+  let code = 0;
   try {
-    for await (const event of provider.stream({
+    for await (const event of runAgent({
+      provider,
       model: config.model,
-      messages,
+      systemPrompt,
+      userMessage: prompt,
+      registry: createDefaultRegistry(),
+      gate,
+      workspace,
+      maxTurns: parsed.maxTurns,
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       signal: controller.signal,
+      trace,
     })) {
-      if (event.type === "text_delta") {
-        process.stdout.write(event.text);
-        wroteText = true;
-        endsWithNewline = event.text.endsWith("\n");
-      } else if (event.type === "error") {
-        if (event.error.name === "AbortError") {
-          process.stderr.write("byt: aborted\n");
-          return 130;
-        }
-        process.stderr.write(`byt: ${messageOf(event.error)}\n`);
-        return 1;
+      switch (event.type) {
+        case "text_delta":
+          process.stdout.write(event.text);
+          wroteText = true;
+          endsWithNewline = event.text.endsWith("\n");
+          break;
+        case "tool_start":
+          if (interactive) {
+            process.stderr.write(`\n→ ${event.name} ${preview(event.input)}\n`);
+          }
+          break;
+        case "tool_decision":
+          if (!event.decision.allowed) {
+            process.stderr.write(`✗ ${event.name}: ${event.decision.reason}\n`);
+          }
+          break;
+        case "tool_result":
+          if (!event.ok) {
+            process.stderr.write(`✗ ${event.name}: ${firstLine(event.content)}\n`);
+          } else if (interactive) {
+            process.stderr.write(`${indent(truncate(event.content, 2000))}\n`);
+          }
+          break;
+        case "usage":
+          if (interactive) {
+            process.stderr.write(
+              `tokens: ${event.usage.promptTokens} in / ${event.usage.completionTokens} out\n`,
+            );
+          }
+          break;
+        case "error":
+          if (event.error.name === "AbortError") {
+            process.stderr.write("byt: aborted\n");
+            code = 130;
+          } else {
+            process.stderr.write(`byt: ${event.error.message}\n`);
+            code = 1;
+          }
+          trace?.write({ type: "run_error", message: event.error.message });
+          break;
+        case "done":
+          break;
+        case "turn":
+          break;
       }
+      if (event.type === "error" || event.type === "done") break;
     }
   } catch (error) {
     process.stderr.write(`byt: ${messageOf(error)}\n`);
-    return 1;
+    code = 1;
   } finally {
     removeSigint();
+    trace?.write({ type: "run_end", code });
     if (wroteText && !endsWithNewline) process.stdout.write("\n");
   }
-  return 0;
+  return code;
+}
+
+async function askApproval(
+  request: PermissionRequest,
+  controller: AbortController,
+): Promise<Approval> {
+  process.stderr.write(`\n? ${request.tool}: ${request.summary}\n`);
+  const answer = (await askLine("  allow? [y]es / [a]lways / [N]o ", controller))
+    .trim()
+    .toLowerCase();
+  if (answer === "y" || answer === "yes") return "allow";
+  if (answer === "a" || answer === "always") return "always";
+  return "deny";
+}
+
+function askLine(prompt: string, controller: AbortController): Promise<string> {
+  return new Promise((resolvePromise) => {
+    const rl = createInterface({ input: process.stdin, output: process.stderr });
+    let settled = false;
+    const onAbort = (): void => finish("");
+    const finish = (value: string): void => {
+      if (settled) return;
+      settled = true;
+      controller.signal.removeEventListener("abort", onAbort);
+      rl.close();
+      resolvePromise(value);
+    };
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+    rl.on("SIGINT", () => {
+      controller.abort();
+      finish("");
+    });
+    rl.on("close", () => finish(""));
+    rl.question(prompt, (answer) => finish(answer));
+  });
 }
 
 function installSigint(controller: AbortController, interactive: boolean): () => void {
@@ -104,6 +217,27 @@ async function readStdin(): Promise<string> {
     chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer));
   }
   return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+function preview(input: unknown): string {
+  const text = JSON.stringify(input) ?? String(input);
+  return truncate(text, 160);
+}
+
+function truncate(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)}…`;
+}
+
+function indent(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n");
+}
+
+function firstLine(text: string): string {
+  const line = text.split("\n")[0] ?? text;
+  return truncate(line, 300);
 }
 
 function readVersion(): string {

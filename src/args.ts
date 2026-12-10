@@ -1,4 +1,5 @@
 import type { ConfigOverrides } from "./config.js";
+import type { PermissionMode } from "./permissions.js";
 
 export const HELP = `byt — a minimal agent harness
 
@@ -13,7 +14,13 @@ Options:
       --system <text>      System prompt
       --max-tokens <n>     Maximum output tokens
       --temperature <n>    Sampling temperature, 0-2
-  -p, --print              Print mode (no interactive chrome)
+  -C, --workspace <dir>    Workspace root (default: current directory)
+      --read-only          Deny tools that modify files or run commands
+      --yolo               Allow every tool without asking
+      --allow <pattern>    Auto-allow a tool/permission key (repeatable)
+      --max-turns <n>      Maximum model turns (default 50)
+      --trace <file>       Append a JSONL trace of the run
+  -p, --print              Print mode (no interactive chrome, no prompts)
   -h, --help               Show this help
   -v, --version            Show version
 
@@ -25,8 +32,20 @@ Config file:
   ~/.byt-harness/config.json
 `;
 
+export interface RunArgs {
+  kind: "run";
+  prompt: string | undefined;
+  print: boolean;
+  overrides: ConfigOverrides;
+  workspace?: string;
+  permissionMode?: PermissionMode;
+  allow: string[];
+  maxTurns?: number;
+  trace?: string;
+}
+
 export type ParsedArgs =
-  | { kind: "run"; prompt: string | undefined; print: boolean; overrides: ConfigOverrides }
+  | RunArgs
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "error"; message: string };
@@ -34,7 +53,12 @@ export type ParsedArgs =
 export function parseArgs(argv: string[]): ParsedArgs {
   const overrides: ConfigOverrides = {};
   const positionals: string[] = [];
+  const allow: string[] = [];
   let print = false;
+  let workspace: string | undefined;
+  let permissionMode: PermissionMode | undefined;
+  let maxTurns: number | undefined;
+  let trace: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -115,6 +139,50 @@ export function parseArgs(argv: string[]): ParsedArgs {
         overrides.temperature = parsed;
         break;
       }
+      case "-C":
+      case "--workspace": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: `${flag} must not be empty` };
+        workspace = value;
+        break;
+      }
+      case "--read-only":
+        if (permissionMode === "yolo") {
+          return { kind: "error", message: "--read-only and --yolo cannot be combined" };
+        }
+        permissionMode = "read-only";
+        break;
+      case "--yolo":
+        if (permissionMode === "read-only") {
+          return { kind: "error", message: "--read-only and --yolo cannot be combined" };
+        }
+        permissionMode = "yolo";
+        break;
+      case "--allow": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--allow must not be empty" };
+        allow.push(value);
+        break;
+      }
+      case "--max-turns": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          return { kind: "error", message: `--max-turns must be a positive integer, got "${value}"` };
+        }
+        maxTurns = parsed;
+        break;
+      }
+      case "--trace": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--trace must not be empty" };
+        trace = value;
+        break;
+      }
       default:
         return { kind: "error", message: `Unknown option: ${flag}` };
     }
@@ -125,5 +193,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
     prompt: positionals.length > 0 ? positionals.join(" ") : undefined,
     print,
     overrides,
+    workspace,
+    permissionMode,
+    allow,
+    maxTurns,
+    trace,
   };
 }

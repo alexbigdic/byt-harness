@@ -1,0 +1,177 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import { defineTool, ToolError } from "./types.js";
+
+const MAX_READ_BYTES = 2 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 100 * 1024;
+
+const readSchema = z.object({
+  path: z.string().min(1).describe("File path relative to the workspace root"),
+  offset: z.number().int().min(1).optional().describe("1-based first line (default 1)"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe("Maximum number of lines to return (default 500)"),
+});
+
+export const readFileTool = defineTool({
+  name: "read_file",
+  description:
+    "Read a UTF-8 text file from the workspace. Returns a header with the line range and the raw lines.",
+  readOnly: true,
+  parameters: readSchema,
+  async execute(input, ctx) {
+    const abs = ctx.workspace.resolve(input.path);
+    const info = await stat(abs);
+    if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
+    if (info.size > MAX_READ_BYTES) {
+      throw new ToolError(`File is too large (${info.size} bytes); maximum is ${MAX_READ_BYTES}`);
+    }
+    const content = await readFile(abs, "utf8");
+    if (content.includes("\0")) throw new ToolError(`File appears to be binary: ${input.path}`);
+
+    const lines = content.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    const total = lines.length;
+    const rel = ctx.workspace.relative(abs);
+    if (total === 0) return `# ${rel} (empty)`;
+    const start = Math.min(input.offset ?? 1, total);
+    const limit = input.limit ?? 500;
+    const end = Math.min(start + limit - 1, total);
+    const selected = lines.slice(start - 1, end).join("\n");
+
+    const header = `# ${rel} (lines ${start}-${end} of ${total})`;
+    const footer = end < total ? `\n[truncated: ${total - end} more lines]` : "";
+    return capOutput(`${header}\n${selected}${footer}`);
+  },
+});
+
+const writeSchema = z.object({
+  path: z.string().min(1).describe("File path relative to the workspace root"),
+  content: z.string().describe("Full file content to write"),
+});
+
+export const writeFileTool = defineTool({
+  name: "write_file",
+  description:
+    "Create or overwrite a text file in the workspace. Parent directories are created. " +
+    "The write is atomic.",
+  readOnly: false,
+  parameters: writeSchema,
+  permissionKey: (input) => `write_file:${input.path}`,
+  async execute(input, ctx) {
+    const abs = ctx.workspace.resolve(input.path);
+    const info = await stat(abs).catch(() => null);
+    if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
+    await mkdir(dirname(abs), { recursive: true });
+    await atomicWrite(abs, input.content);
+    return `Wrote ${Buffer.byteLength(input.content)} bytes to ${ctx.workspace.relative(abs)}.`;
+  },
+});
+
+const editSchema = z.object({
+  path: z.string().min(1).describe("File path relative to the workspace root"),
+  old_string: z.string().min(1).describe("Exact text to replace"),
+  new_string: z.string().describe("Replacement text"),
+  replace_all: z.boolean().optional().describe("Replace every occurrence (default false)"),
+});
+
+export const editFileTool = defineTool({
+  name: "edit_file",
+  description:
+    "Replace an exact string in a text file. Fails if the string is missing or ambiguous; " +
+    "set replace_all to replace every occurrence.",
+  readOnly: false,
+  parameters: editSchema,
+  permissionKey: (input) => `edit_file:${input.path}`,
+  async execute(input, ctx) {
+    const abs = ctx.workspace.resolve(input.path);
+    const info = await stat(abs);
+    if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
+    if (info.size > MAX_READ_BYTES) throw new ToolError(`File is too large: ${input.path}`);
+
+    const content = await readFile(abs, "utf8");
+    const occurrences = countOccurrences(content, input.old_string);
+    if (occurrences === 0) {
+      throw new ToolError(
+        `old_string not found in ${input.path}. Read the file and match the text exactly.`,
+      );
+    }
+    if (occurrences > 1 && !input.replace_all) {
+      throw new ToolError(
+        `old_string occurs ${occurrences} times in ${input.path}; ` +
+          "include more context or set replace_all=true.",
+      );
+    }
+    const updated = input.replace_all
+      ? content.split(input.old_string).join(input.new_string)
+      : content.replace(input.old_string, input.new_string);
+    await atomicWrite(abs, updated);
+    return `Replaced ${occurrences} occurrence${occurrences === 1 ? "" : "s"} in ${ctx.workspace.relative(abs)}.`;
+  },
+});
+
+const listSchema = z.object({
+  path: z.string().optional().describe("Directory path relative to the workspace root (default .)"),
+});
+
+export const listDirTool = defineTool({
+  name: "list_dir",
+  description: "List the immediate children of a workspace directory.",
+  readOnly: true,
+  parameters: listSchema,
+  async execute(input, ctx) {
+    const rawPath = input.path ?? ".";
+    const abs = ctx.workspace.resolve(rawPath);
+    const info = await stat(abs);
+    if (!info.isDirectory()) throw new ToolError(`Not a directory: ${rawPath}`);
+    const entries = await readdir(abs, { withFileTypes: true });
+    entries.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    const lines: string[] = [];
+    for (const entry of entries.slice(0, 500)) {
+      const full = ctx.workspace.resolve(join(rawPath, entry.name));
+      if (entry.isDirectory()) {
+        lines.push(`d ${entry.name}/`);
+      } else if (entry.isSymbolicLink()) {
+        const target = await readlink(full).catch(() => "?");
+        lines.push(`l ${entry.name} -> ${target}`);
+      } else {
+        const size = (await lstat(full)).size;
+        lines.push(`f ${entry.name} (${size} bytes)`);
+      }
+    }
+    if (entries.length > 500) lines.push(`[truncated: ${entries.length - 500} more entries]`);
+    const header = `# ${ctx.workspace.relative(abs)} (${entries.length} entries)`;
+    return capOutput(`${header}\n${lines.join("\n")}`);
+  },
+});
+
+async function atomicWrite(abs: string, content: string): Promise<void> {
+  const temp = `${abs}.tmp-${process.pid}-${randomUUID()}`;
+  await writeFile(temp, content, "utf8");
+  await rename(temp, abs);
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  let count = 0;
+  let index = 0;
+  while ((index = haystack.indexOf(needle, index)) !== -1) {
+    count += 1;
+    index += needle.length;
+  }
+  return count;
+}
+
+function capOutput(text: string): string {
+  if (Buffer.byteLength(text) <= MAX_OUTPUT_BYTES) return text;
+  return `${text.slice(0, MAX_OUTPUT_BYTES)}\n[output truncated at ${MAX_OUTPUT_BYTES} bytes]`;
+}
