@@ -113,10 +113,11 @@ function handleChunk(chunk) {
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
+  $('prompt').value = '';
   out.textContent = ''; setStatus('running…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
-    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,session})});
+    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:session})});
     if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
     const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     while (true) {
@@ -130,7 +131,11 @@ async function send() {
 $('send').onclick = send;
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
-$('prompt').addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') send(); });
+$('prompt').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  void send();
+});
 health(); sessions();
 </script>
 </body>

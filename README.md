@@ -85,6 +85,8 @@ BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
 ```
 
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
+Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送会追加到该会话。
+
 设置 `--token` / `BYT_SERVER_TOKEN` 后，所有 `/api/*` 都要求
 `Authorization: Bearer <token>`；Web UI 首次请求会提示输入 token 并仅保存在 sessionStorage。
 **非回环绑定没有 token 会直接拒绝启动。**
