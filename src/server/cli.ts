@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { ConfigError, loadConfig, requireApiKeyForRemote } from "../config.js";
 import { Harness } from "../harness.js";
+import { buildSystemPrompt } from "../agent/prompt.js";
 import { PermissionGate, type PermissionMode } from "../permissions.js";
 import { OpenAIProvider, openCodeSessionHeaders } from "../providers/openai.js";
 import { SessionStore } from "../session/store.js";
 import { createDefaultRegistry } from "../tools/index.js";
+import { discoverSkills } from "../skills.js";
 import { Workspace, WorkspaceError } from "../workspace.js";
 import { createBytServer } from "./app.js";
 
@@ -177,7 +179,11 @@ export async function serveMain(argv: string[]): Promise<number> {
   }
 
   const sessionStore = noSession ? null : new SessionStore();
-  const registry = createDefaultRegistry();
+  const discoveredSkills = await discoverSkills({ workspace: workspace.root });
+  for (const warning of discoveredSkills.warnings) {
+    process.stderr.write(`byt: skill warning: ${warning}\n`);
+  }
+  const registry = createDefaultRegistry(discoveredSkills.skills);
   const gate = new PermissionGate({ mode: permissionMode, allowPatterns: allow });
   const provider = new OpenAIProvider({
     baseUrl: config.baseUrl,
@@ -190,6 +196,11 @@ export async function serveMain(argv: string[]): Promise<number> {
     workspace,
     registry,
     permission: gate,
+    systemPrompt: buildSystemPrompt({
+      workspace: workspace.root,
+      mode: permissionMode,
+      skills: discoveredSkills.skills,
+    }),
     sessionStore,
     maxTurns,
     contextWindow: contextWindow ?? config.contextWindow,
