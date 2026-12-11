@@ -238,3 +238,7 @@ PLAN.md
 
 - [x] M13.17 Web UI 会话历史 —— 2026-12-11：点击会话加载 `/api/sessions/:id`，
   展示用户/助手消息、工具调用与结果；新增脚本语法/接口回归测试（共 146 个）。
+
+- [x] M13.18 累计 token 预算 —— 2026-12-11：`--max-total-tokens` / `BYT_MAX_TOTAL_TOKENS` /
+  `maxTotalTokens`；在每轮开始前按 provider usage 检查累计预算，超限时停止并报错；
+  新增 3 个测试（共 147 个）。

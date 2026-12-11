@@ -330,3 +330,27 @@ test("spills oversized tool results and reads them back by artifact name", async
     await temp.cleanup();
   }
 });
+
+test("stops before a new turn after the cumulative token budget is reached", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [
+        { type: "usage", usage: { promptTokens: 9, completionTokens: 1, totalTokens: 10 } },
+        { type: "tool_call_delta", index: 0, id: "call_1", name: "list_dir", argumentsDelta: "{}" },
+        { type: "finish", reason: "tool_calls" },
+      ],
+    ]);
+
+    const events = await collectEvents(
+      runAgent(options(provider, temp.root, { maxTurns: 3, maxTotalTokens: 5 })),
+    );
+
+    assert.equal(provider.requests.length, 1);
+    const error = events.find((event) => event.type === "error");
+    assert.ok(error && error.type === "error");
+    assert.match(error.error.message, /total token budget/);
+  } finally {
+    await temp.cleanup();
+  }
+});

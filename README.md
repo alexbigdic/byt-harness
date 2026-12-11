@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.17 Web UI 会话历史**
+当前进度：**M13.18 累计 token 预算**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 146 个测试
+pnpm test        # 147 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -286,6 +286,7 @@ pnpm byt --continue "继续刚才的任务"        # 恢复当前工作区最近
 pnpm byt --resume <id> "继续"               # 恢复指定会话
 pnpm byt --no-session "一次性任务"          # 不落盘
 pnpm byt --context-window 32000 "..."       # 调整上下文预算（默认 128000）
+pnpm byt --max-total-tokens 200000 "..."    # 限制单次运行累计 token（按 provider usage 计算）
 pnpm byt --replay ~/.byt-harness/sessions/<id>/trace.jsonl
 ```
 

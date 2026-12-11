@@ -80,6 +80,8 @@ test("parses yolo mode and rejects conflicting modes", () => {
 test("validates harness numeric options", () => {
   assert.equal(parseArgs(["--max-turns", "0", "hi"]).kind, "error");
   assert.equal(parseArgs(["--max-turns", "x", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--max-total-tokens", "0", "hi"]).kind, "error");
+  assert.equal(parseArgs(["--max-total-tokens", "x", "hi"]).kind, "error");
 });
 
 test("CLI prints help and version", () => {

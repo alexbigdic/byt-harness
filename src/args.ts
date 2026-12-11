@@ -30,6 +30,7 @@ Options:
       --mcp <name=cmd>     Start an MCP stdio server (repeatable)
       --mcp-config <file>  JSON file with an "mcpServers" object
       --max-turns <n>      Maximum model turns (default 50)
+      --max-total-tokens <n> Stop before a new turn after this cumulative token budget
       --context-window <n> Context window in tokens (default: 128000)
       --trace <file>       Append a JSONL trace of the run
       --continue           Resume the latest session for this workspace
@@ -45,7 +46,8 @@ Options:
 
 Environment:
   BYT_API_KEY, BYT_BASE_URL, BYT_MODEL, BYT_SYSTEM_PROMPT,
-  BYT_MAX_TOKENS, BYT_TEMPERATURE, BYT_CONTEXT_WINDOW, BYT_CONFIG_PATH,
+  BYT_MAX_TOKENS, BYT_MAX_TOTAL_TOKENS, BYT_TEMPERATURE, BYT_CONTEXT_WINDOW,
+  BYT_CONFIG_PATH,
   BYT_SESSIONS_DIR
 
 Config file:
@@ -61,6 +63,7 @@ export interface RunArgs {
   permissionMode?: PermissionMode;
   allow: string[];
   maxTurns?: number;
+  maxTotalTokens?: number;
   trace?: string;
   continueSession: boolean;
   resume?: string;
@@ -89,6 +92,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let workspace: string | undefined;
   let permissionMode: PermissionMode | undefined;
   let maxTurns: number | undefined;
+  let maxTotalTokens: number | undefined;
   let trace: string | undefined;
   let continueSession = false;
   let resume: string | undefined;
@@ -227,6 +231,19 @@ export function parseArgs(argv: string[]): ParsedArgs {
         maxTurns = parsed;
         break;
       }
+      case "--max-total-tokens": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          return {
+            kind: "error",
+            message: `--max-total-tokens must be a positive integer, got "${value}"`,
+          };
+        }
+        maxTotalTokens = parsed;
+        break;
+      }
       case "--trace": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -325,6 +342,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     permissionMode,
     allow,
     maxTurns,
+    maxTotalTokens,
     trace,
     continueSession,
     resume,

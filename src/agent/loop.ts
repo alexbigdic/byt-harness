@@ -19,6 +19,8 @@ export interface AgentRunOptions {
   workspace: Workspace;
   maxTurns?: number;
   maxTokens?: number;
+  /** Stop before a new turn once cumulative usage reaches this budget. */
+  maxTotalTokens?: number;
   temperature?: number;
   signal?: AbortSignal;
   trace?: TraceSink;
@@ -67,6 +69,7 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   const signal = options.signal ?? new AbortController().signal;
   const todos: TodoStore = { items: [] };
   const maxTurns = options.maxTurns ?? 50;
+  let totalTokens = 0;
   const messages: ChatMessage[] = [
     { role: "system", content: options.systemPrompt },
     ...(options.history ?? []),
@@ -94,6 +97,12 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   for (let turn = 0; turn < maxTurns; turn += 1) {
     if (signal.aborted) {
       yield { type: "error", error: abortError() };
+      return;
+    }
+    if (options.maxTotalTokens !== undefined && totalTokens >= options.maxTotalTokens) {
+      const error = new Error(`Reached total token budget (${options.maxTotalTokens}).`);
+      options.trace?.write({ type: "error", message: error.message });
+      yield { type: "error", error };
       return;
     }
     yield { type: "turn", index: turn };
@@ -147,6 +156,7 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
           if (event.argumentsDelta) accumulator.arguments += event.argumentsDelta;
           accumulators.set(event.index, accumulator);
         } else if (event.type === "usage") {
+          totalTokens += event.usage.totalTokens;
           yield { type: "usage", usage: event.usage };
         } else if (event.type === "error") {
           options.trace?.write({ type: "error", message: event.error.message });

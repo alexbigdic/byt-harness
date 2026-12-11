@@ -8,6 +8,7 @@ export interface FileConfig {
   model?: string;
   systemPrompt?: string;
   maxTokens?: number;
+  maxTotalTokens?: number;
   temperature?: number;
   contextWindow?: number;
 }
@@ -18,6 +19,7 @@ export interface ConfigOverrides {
   model?: string;
   systemPrompt?: string;
   maxTokens?: number;
+  maxTotalTokens?: number;
   temperature?: number;
   contextWindow?: number;
 }
@@ -28,6 +30,7 @@ export interface Config {
   model: string;
   systemPrompt: string;
   maxTokens?: number;
+  maxTotalTokens?: number;
   temperature?: number;
   contextWindow: number;
 }
@@ -76,6 +79,7 @@ export function loadFileConfig(path: string): FileConfig {
     model: optionalString(obj, "model", path),
     systemPrompt: optionalString(obj, "systemPrompt", path),
     maxTokens: optionalNumber(obj, "maxTokens", path),
+    maxTotalTokens: optionalNumber(obj, "maxTotalTokens", path),
     temperature: optionalNumber(obj, "temperature", path),
     ...(contextWindow === undefined ? {} : { contextWindow }),
   };
@@ -100,6 +104,10 @@ export function resolveConfig(input: {
     overrides.maxTokens ??
     parseOptionalNumber(env.BYT_MAX_TOKENS, "BYT_MAX_TOKENS") ??
     file.maxTokens;
+  const maxTotalTokens =
+    overrides.maxTotalTokens ??
+    parseOptionalNumber(env.BYT_MAX_TOTAL_TOKENS, "BYT_MAX_TOTAL_TOKENS") ??
+    file.maxTotalTokens;
   const temperature =
     overrides.temperature ??
     parseOptionalNumber(env.BYT_TEMPERATURE, "BYT_TEMPERATURE") ??
@@ -114,6 +122,9 @@ export function resolveConfig(input: {
   if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
     throw new ConfigError(`maxTokens must be a positive integer, got ${maxTokens}`);
   }
+  if (maxTotalTokens !== undefined && (!Number.isInteger(maxTotalTokens) || maxTotalTokens <= 0)) {
+    throw new ConfigError(`maxTotalTokens must be a positive integer, got ${maxTotalTokens}`);
+  }
   if (temperature !== undefined && (temperature < 0 || temperature > 2)) {
     throw new ConfigError(`temperature must be between 0 and 2, got ${temperature}`);
   }
@@ -121,7 +132,16 @@ export function resolveConfig(input: {
     throw new ConfigError(`contextWindow must be a positive integer, got ${contextWindow}`);
   }
 
-  return { apiKey, baseUrl, model, systemPrompt, maxTokens, temperature, contextWindow };
+  return {
+    apiKey,
+    baseUrl,
+    model,
+    systemPrompt,
+    maxTokens,
+    maxTotalTokens,
+    temperature,
+    contextWindow,
+  };
 }
 
 export function loadConfig(input: {

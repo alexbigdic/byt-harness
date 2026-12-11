@@ -45,8 +45,11 @@ test("blank values are treated as unset", () => {
 });
 
 test("numeric env values are parsed", () => {
-  const config = resolveConfig({ env: { BYT_MAX_TOKENS: "256", BYT_TEMPERATURE: "0.5" } });
+  const config = resolveConfig({
+    env: { BYT_MAX_TOKENS: "256", BYT_MAX_TOTAL_TOKENS: "4096", BYT_TEMPERATURE: "0.5" },
+  });
   assert.equal(config.maxTokens, 256);
+  assert.equal(config.maxTotalTokens, 4096);
   assert.equal(config.temperature, 0.5);
 });
 
@@ -66,6 +69,7 @@ test("loadFileConfig reads JSON and rejects invalid files", () => {
     model: "m",
     systemPrompt: undefined,
     maxTokens: 10,
+    maxTotalTokens: undefined,
     temperature: undefined,
   });
 

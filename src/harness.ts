@@ -29,6 +29,7 @@ export interface HarnessOptions {
   contextWindow?: number;
   maxTurns?: number;
   maxTokens?: number;
+  maxTotalTokens?: number;
   temperature?: number;
   trace?: TraceSink;
   /** A store enables `sessionId` persistence. Library default: no persistence. */
@@ -42,6 +43,7 @@ export interface HarnessRunOptions {
   sessionId?: string;
   signal?: AbortSignal;
   maxTurns?: number;
+  maxTotalTokens?: number;
   onEvent?: (event: AgentEvent) => void | Promise<void>;
   onMessage?: (message: ChatMessage) => void | Promise<void>;
 }
@@ -72,6 +74,7 @@ export class Harness {
   readonly contextWindow: number;
   readonly maxTurns: number;
   readonly maxTokens?: number;
+  readonly maxTotalTokens?: number;
   readonly temperature?: number;
   readonly trace?: TraceSink;
 
@@ -97,6 +100,7 @@ export class Harness {
     this.contextWindow = options.contextWindow ?? 128_000;
     this.maxTurns = options.maxTurns ?? 50;
     this.maxTokens = options.maxTokens;
+    this.maxTotalTokens = options.maxTotalTokens;
     this.temperature = options.temperature;
     this.trace = options.trace;
     this.systemPrompt =
@@ -195,6 +199,7 @@ export class Harness {
       workspace: this.workspace,
       maxTurns: options.maxTurns ?? this.maxTurns,
       maxTokens: this.maxTokens,
+      maxTotalTokens: options.maxTotalTokens ?? this.maxTotalTokens,
       temperature: this.temperature,
       signal,
       trace: this.trace,
