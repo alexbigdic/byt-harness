@@ -2,7 +2,9 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.16 读取缓存 + 跨文件评测（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.16 读取缓存 + 跨文件评测**
+
+安装（npm）：`npm install -g byt-harness` —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 

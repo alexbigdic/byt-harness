@@ -1,7 +1,6 @@
 {
   "name": "byt-harness",
-  "version": "0.21.0",
-  "private": true,
+  "version": "0.21.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -46,6 +45,22 @@
   "files": [
     "dist",
     "README.md",
-    "PLAN.md"
-  ]
+    "PLAN.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Model-agnostic agent harness with CLI, TUI, HTTP/Web, MCP and office tools.",
+  "keywords": [
+    "agent",
+    "harness",
+    "llm",
+    "cli",
+    "tui",
+    "mcp",
+    "openai-compatible"
+  ],
+  "author": "byt"
 }
