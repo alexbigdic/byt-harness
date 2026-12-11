@@ -377,8 +377,9 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 28 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+当前 29 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
+富文本 DOCX 创建，
 以及 DOCX/XLSX/PPTX 读取与 DOCX/XLSX/PPTX 创建。
 2026-12-11 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：28/28 通过，
 591,027 tokens，495.1s（seatbelt 沙箱下）。
