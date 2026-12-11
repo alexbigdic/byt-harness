@@ -11,6 +11,7 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   assert.match(WEB_UI, /sessionId:activeId/);
   assert.match(WEB_UI, /e\.key !== 'Enter'/);
   assert.match(WEB_UI, /class="composer"/);
+  assert.match(WEB_UI, /async function boot/);
   assert.match(WEB_UI, /out\.textContent \+= \(out\.textContent/);
   assert.doesNotMatch(WEB_UI, /JSON\.stringify\(\{prompt,session\}\)/);
 });

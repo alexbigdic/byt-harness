@@ -22,7 +22,7 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.23.4</span><span id="session-label"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.23.5</span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
@@ -76,6 +76,7 @@ async function sessions() {
     li.onclick = () => { void openSession(s.id); };
     list.appendChild(li);
   }
+  return data.sessions;
 }
 async function openSession(id) {
   rememberSession(id);
@@ -147,7 +148,13 @@ $('prompt').addEventListener('keydown', (e) => {
   e.preventDefault();
   void send();
 });
-health(); sessions().then(() => { if (session) void openSession(session); });
+async function boot() {
+  await health();
+  const list = await sessions();
+  const target = session || list[0]?.id;
+  if (target) await openSession(target);
+}
+boot();
 </script>
 </body>
 </html>`;
