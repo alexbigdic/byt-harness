@@ -265,3 +265,5 @@ PLAN.md
   `**bold**`、`*italic*`/`_italic_`、`` `code` ``，生成真正的 `<w:b/>`、`<w:i/>` 和
   Courier New run；未配对的标记保持字面量；python-docx 实测可识别格式。新增 1 个测试
   （共 170 个）。
+- [x] M13.26 DOCX 表格读取 —— 2026-12-11：`extractDocxText` 保留表格结构，单元格以
+  `\t` 分隔、行以换行分隔；普通段落行为不变。新增 1 个测试（共 171 个）。

@@ -116,3 +116,18 @@ test("renders inline bold, italic and code runs", () => {
   assert.match(text, /This is bold, italic, and code\./);
   assert.match(text, /Unmatched \* stays literal/);
 });
+
+test("extracts DOCX tables as tab-separated rows", () => {
+  const data = buildDocx([
+    { type: "paragraph", text: "Before" },
+    {
+      type: "table",
+      rows: [
+        ["Region", "Note"],
+        ["North", "ok"],
+      ],
+    },
+    { type: "paragraph", text: "After" },
+  ]);
+  assert.equal(extractDocxText(data), "Before\nRegion\tNote\nNorth\tok\nAfter");
+});
