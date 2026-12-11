@@ -5,9 +5,18 @@ const MAX_COLUMNS = 200;
 const MAX_SHEETS = 50;
 const INVALID_SHEET_CHARS = /[\[\]:*?/\\]/g;
 
+/** Explicit formula cell. Strings are always written literally, never as formulas. */
+export interface XlsxFormulaCell {
+  formula: string;
+  /** Cached result so readers that do not recalculate still show a value. */
+  value?: string | number;
+}
+
+export type XlsxCell = string | number | null | XlsxFormulaCell;
+
 export interface XlsxRowsInput {
   sheet?: string;
-  rows: Array<Array<string | number | null>>;
+  rows: XlsxCell[][];
 }
 
 export interface XlsxSheetsInput {
@@ -109,7 +118,7 @@ export function buildXlsx(input: XlsxInput): Buffer {
   return createZip(parts);
 }
 
-function validateRows(rows: Array<Array<string | number | null>>): void {
+function validateRows(rows: XlsxCell[][]): void {
   if (rows.length === 0) throw new Error("XLSX needs at least one row");
   if (rows.length > MAX_ROWS) throw new Error(`XLSX row limit is ${MAX_ROWS}`);
   const columns = Math.max(...rows.map((row) => row.length));
@@ -117,13 +126,24 @@ function validateRows(rows: Array<Array<string | number | null>>): void {
   if (columns > MAX_COLUMNS) throw new Error(`XLSX column limit is ${MAX_COLUMNS}`);
 }
 
-function renderRows(rows: Array<Array<string | number | null>>): string {
+function renderRows(rows: XlsxCell[][]): string {
   return rows
     .map((row, rowIndex) => {
       const cells = row
         .map((value, columnIndex) => {
           if (value === null || value === "") return "";
           const ref = `${columnName(columnIndex + 1)}${rowIndex + 1}`;
+          if (typeof value === "object") {
+            const formula = value.formula.replace(/^=/, "");
+            if (!formula) throw new Error(`Empty formula at ${ref}`);
+            const cached =
+              value.value === undefined
+                ? ""
+                : typeof value.value === "number"
+                  ? `<v>${value.value}</v>`
+                  : `<v>${xmlEscape(value.value)}</v>`;
+            return `<c r="${ref}"><f>${xmlEscape(formula)}</f>${cached}</c>`;
+          }
           if (typeof value === "number") {
             if (!Number.isFinite(value)) throw new Error(`Invalid number at ${ref}`);
             return `<c r="${ref}"><v>${value}</v></c>`;

@@ -5,13 +5,20 @@ import { buildXlsx } from "../office/xlsx-write.js";
 import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError } from "./types.js";
 
-const cellSchema = z.union([z.string(), z.number(), z.null()]);
+const formulaCellSchema = z.object({
+  formula: z.string().min(1).describe("Formula without or with a leading =, e.g. SUM(A1:A3)"),
+  value: z
+    .union([z.string(), z.number()])
+    .optional()
+    .describe("Optional cached result for readers that do not recalculate"),
+});
+const cellSchema = z.union([z.string(), z.number(), z.null(), formulaCellSchema]);
 const sheetSchema = z.object({
   sheet: z.string().optional().describe("Worksheet name"),
   rows: z
     .array(z.array(cellSchema))
     .min(1)
-    .describe("Row-major cells; strings, numbers, or null for an empty cell"),
+    .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
 });
 const legacySchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
@@ -19,7 +26,7 @@ const legacySchema = z.object({
   rows: z
     .array(z.array(cellSchema))
     .min(1)
-    .describe("Row-major cells; strings, numbers, or null for an empty cell"),
+    .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
 });
 const multiSchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
@@ -35,7 +42,9 @@ export const writeXlsxTool = defineTool({
   description:
     "Create an .xlsx spreadsheet from row-major data. Provide `rows` for one sheet, " +
     "or `sheets` (an array of {sheet, rows}) for multiple named worksheets. " +
-    "Strings are written literally (not as formulas); null leaves a cell empty.",
+    "Strings are written literally (not as formulas); null leaves a cell empty. " +
+    "To add a formula, use a cell object {formula:'SUM(A1:A3)', value?}; the optional " +
+    "value is cached so readers that do not recalculate still show a result.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_xlsx:${input.path}`,

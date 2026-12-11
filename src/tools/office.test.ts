@@ -152,3 +152,26 @@ test("reads a selected XLSX worksheet by name and by index", async () => {
     await temp.cleanup();
   }
 });
+
+test("buildXlsx writes explicit formula cells without treating strings as formulas", () => {
+  const data = buildXlsx({
+    sheet: "Calc",
+    rows: [
+      ["Item", "Qty", "Price", "Total"],
+      ["Widget", 2, 5, { formula: "B2*C2", value: 10 }],
+      ["Gadget", 1, 7, { formula: "=B3*C3", value: 7 }],
+      ["=not-a-formula", "SUM(A1)", null, null],
+    ],
+  });
+  const xml = readAllEntries(data).get("xl/worksheets/sheet1.xml")!;
+  assert.match(xml, /<f>B2\*C2<\/f><v>10<\/v>/);
+  assert.match(xml, /<f>B3\*C3<\/f><v>7<\/v>/);
+  // Strings stay literal inline strings even when they look like formulas.
+  assert.match(xml, /t="inlineStr"><is><t xml:space="preserve">=not-a-formula<\/t>/);
+  assert.match(xml, /t="inlineStr"><is><t xml:space="preserve">SUM\(A1\)<\/t>/);
+  assert.doesNotMatch(xml, /<f>not-a-formula/);
+});
+
+test("buildXlsx rejects an empty formula", () => {
+  assert.throws(() => buildXlsx({ sheet: "S", rows: [[{ formula: "=" }]] }), /Empty formula/);
+});
