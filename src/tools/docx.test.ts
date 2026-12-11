@@ -3,46 +3,98 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { extractDocxText } from "../office/docx.js";
-import { buildDocx } from "../office/docx-write.js";
+import { buildDocx, textToBlocks, type DocxBlock } from "../office/docx-write.js";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
 import { writeDocxTool } from "./docx.js";
 import type { ToolContext } from "./types.js";
 
-test("builds a DOCX that read_file can parse", () => {
+function context(root: string): ToolContext {
+  return {
+    workspace: new Workspace(root),
+    signal: new AbortController().signal,
+    todos: { items: [] },
+  };
+}
+
+test("builds a DOCX from plain text that read_file can parse", () => {
   const data = buildDocx("Quarterly report\nRevenue: 42\n\nNext: hiring");
-  assert.equal(
-    extractDocxText(data),
-    "Quarterly report\nRevenue: 42\nNext: hiring",
-  );
+  assert.equal(extractDocxText(data), "Quarterly report\nRevenue: 42\nNext: hiring");
 });
 
-test("write_docx creates a readable document", async () => {
+test("textToBlocks preserves non-empty lines and drops blank lines", () => {
+  assert.deepEqual(textToBlocks("a\n\nb\n"), [
+    { type: "paragraph", text: "a" },
+    { type: "paragraph", text: "b" },
+  ]);
+  assert.throws(() => textToBlocks("   \n"), /non-empty/);
+});
+
+test("write_docx creates a readable document from plain content", async () => {
   const temp = await createTempWorkspace();
   try {
-    const ctx: ToolContext = {
-      workspace: new Workspace(temp.root),
-      signal: new AbortController().signal,
-      todos: { items: [] },
-    };
-    await writeDocxTool.execute({ path: "memo.docx", text: "Hello\nWorld" }, ctx);
+    await writeDocxTool.execute({ path: "memo.docx", content: "Hello\nWorld" }, context(temp.root));
     assert.equal(extractDocxText(await readFile(join(temp.root, "memo.docx"))), "Hello\nWorld");
   } finally {
     await temp.cleanup();
   }
 });
 
-test("write_docx rejects non-docx paths", async () => {
+test("write_docx renders structured headings, lists, tables and rules", async () => {
   const temp = await createTempWorkspace();
   try {
-    const ctx: ToolContext = {
-      workspace: new Workspace(temp.root),
-      signal: new AbortController().signal,
-      todos: { items: [] },
-    };
+    const blocks: DocxBlock[] = [
+      { type: "heading", text: "Quarterly Report", level: 1 },
+      { type: "paragraph", text: "Summary line" },
+      { type: "bullet", text: "First item" },
+      { type: "bullet", text: "Nested item", level: 1 },
+      { type: "numbered", text: "Step one" },
+      { type: "numbered", text: "Step two" },
+      { type: "table", rows: [["Name", "Value"], ["Revenue", "42"]], header: true },
+      { type: "rule" },
+    ];
+    const data = buildDocx(blocks);
+    const text = extractDocxText(data);
+    assert.match(text, /Quarterly Report/);
+    assert.match(text, /Summary line/);
+    assert.match(text, /• First item/);
+    assert.match(text, /– Nested item/);
+    assert.match(text, /1\. Step one/);
+    assert.match(text, /2\. Step two/);
+    assert.match(text, /Name/);
+    assert.match(text, /Revenue/);
+
+    // The tool itself accepts the structured form and writes a parseable file.
+    await writeDocxTool.execute({ path: "structured.docx", content: blocks }, context(temp.root));
+    assert.match(extractDocxText(await readFile(join(temp.root, "structured.docx"))), /Quarterly Report/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("write_docx numbers consecutive numbered blocks automatically", () => {
+  const data = buildDocx([
+    { type: "numbered", text: "alpha" },
+    { type: "numbered", text: "beta" },
+    { type: "paragraph", text: "break" },
+    { type: "numbered", text: "gamma" },
+  ] as DocxBlock[]);
+  const text = extractDocxText(data);
+  assert.match(text, /1\. alpha/);
+  assert.match(text, /2\. beta/);
+  assert.match(text, /1\. gamma/);
+});
+
+test("write_docx rejects non-docx paths and oversized tables", async () => {
+  const temp = await createTempWorkspace();
+  try {
     await assert.rejects(
-      () => writeDocxTool.execute({ path: "memo.txt", text: "x" }, ctx),
+      () => writeDocxTool.execute({ path: "memo.txt", content: "x" }, context(temp.root)),
       /requires a \.docx path/,
+    );
+    assert.throws(
+      () => buildDocx([{ type: "table", rows: [] }] as DocxBlock[]),
+      /row count/,
     );
   } finally {
     await temp.cleanup();

@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 147 个测试
+pnpm test        # 163 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -62,6 +62,10 @@ for await (const event of harness.stream("检查项目结构")) {
 
 Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 次，尊重 `Retry-After`）；
 一旦已经输出流式内容，不会自动重放，避免重复文本或重复工具调用。
+
+`write_docx` 支持纯文本或结构化块：`heading`(level 1-6)、`bullet`、`numbered`、
+`table`(rows/header)、`paragraph`、`rule`，可生成标题、列表、表格和分隔线；
+纯文本输入保持向后兼容。自动编号会按连续编号块递增，遇到其他块重置。
 
 `read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个
 工作表为制表符分隔文本，PPTX 按页提取标题/正文；无需额外 Python/Office 依赖，
