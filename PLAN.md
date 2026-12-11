@@ -258,3 +258,6 @@ PLAN.md
 - [x] M13.23 XLSX 公式单元格 —— 2026-12-11：`buildXlsx` 支持 `{formula, value?}` 单元格，
   输出 `<f>` + 可选 `<v>` 缓存值；字符串仍一律按 inlineStr 写入，不会被当成公式；
   `write_xlsx` schema 接受公式对象；新增 2 个测试（共 169 个）。
+- [x] M13.24 XLSX 公式评测 —— 2026-12-11：新增 `office-xlsx-formula` 任务，模型写入
+  `{formula,value}` 单元格；DeepSeek V4.1 Flash 单次通过（13 turns、65,862 tokens、42.7s）。
+  评测任务总数 31。
