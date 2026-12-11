@@ -252,3 +252,6 @@ PLAN.md
   生成多张命名工作表（名称清洗/去重，最多 50 张）；`write_xlsx` 保持单表 `rows`
   参数兼容并支持 `sheets`；`read_file` 对 XLSX 增加 `sheet` 参数（名称或 1-based 序号），
   缓存键隔离；新增 4 个测试（共 167 个）。
+- [x] M13.22 多工作表 XLSX 评测 —— 2026-12-11：新增 `office-xlsx-multisheet` 任务，
+  模型用 `sheets` 参数创建含两张命名工作表的 xlsx；DeepSeek V4.1 Flash 单次通过
+  （11 turns、52,061 tokens、44.2s）。评测任务总数 30。
