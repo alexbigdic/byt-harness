@@ -12,6 +12,7 @@ import { repairHistory } from "./session/history.js";
 import { SessionStore } from "./session/store.js";
 import type { TraceSink } from "./trace.js";
 import { createDefaultRegistry } from "./tools/index.js";
+import type { Skill } from "./skills.js";
 import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
 import { Workspace } from "./workspace.js";
@@ -32,6 +33,8 @@ export interface HarnessOptions {
   maxTotalTokens?: number;
   temperature?: number;
   trace?: TraceSink;
+  /** Skills whose catalog is included in the default system prompt. */
+  skills?: Skill[];
   /** A store enables `sessionId` persistence. Library default: no persistence. */
   sessionStore?: SessionStore | null;
   /** Optional directory for spilling oversized tool results. */
@@ -77,6 +80,7 @@ export class Harness {
   readonly maxTotalTokens?: number;
   readonly temperature?: number;
   readonly trace?: TraceSink;
+  readonly skills?: Skill[];
 
   constructor(options: HarnessOptions) {
     this.provider = options.provider;
@@ -90,7 +94,7 @@ export class Harness {
         ? options.registry
         : Array.isArray(options.registry)
           ? new ToolRegistry(options.registry)
-          : createDefaultRegistry();
+          : createDefaultRegistry(options.skills);
     this.gate =
       options.permission instanceof PermissionGate
         ? options.permission
@@ -105,7 +109,11 @@ export class Harness {
     this.trace = options.trace;
     this.systemPrompt =
       options.systemPrompt ??
-      buildSystemPrompt({ workspace: this.workspace.root, mode: this.gate.permissionMode });
+      buildSystemPrompt({
+        workspace: this.workspace.root,
+        mode: this.gate.permissionMode,
+        skills: options.skills,
+      });
   }
 
   get permissionMode() {

@@ -27,6 +27,8 @@ import { JsonlTrace } from "./trace.js";
 import { resolveMcpServers } from "./mcp/config.js";
 import { McpManager } from "./mcp/manager.js";
 import { createDefaultRegistry } from "./tools/index.js";
+import { discoverSkills } from "./skills.js";
+import { skillsMain } from "./skills-cli.js";
 import { registerToolPlugins } from "./tools/plugin.js";
 import { ToolRegistry } from "./tools/registry.js";
 import { mcpServeMain } from "./mcp/cli.js";
@@ -38,6 +40,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "eval") return evalMain(argv.slice(1));
   if (argv[0] === "serve") return serveMain(argv.slice(1));
   if (argv[0] === "mcp-serve") return mcpServeMain(argv.slice(1));
+  if (argv[0] === "skills") return skillsMain(argv.slice(1));
   if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   if (argv[0] === "init") return initMain(argv.slice(1));
   const parsed = parseArgs(argv);
@@ -99,6 +102,14 @@ async function main(argv: string[]): Promise<number> {
     throw error;
   }
 
+  const discoveredSkills = await discoverSkills({ workspace: workspace.root });
+  if (discoveredSkills.warnings.length > 0 && !parsed.json) {
+    for (const warning of discoveredSkills.warnings) {
+      process.stderr.write(`byt: skill warning: ${warning}\n`);
+    }
+  }
+  const skills = discoveredSkills.skills;
+
   const sessionStore = parsed.noSession ? undefined : new SessionStore();
   let sessionId: string | undefined;
   let history: ChatMessage[] = [];
@@ -150,7 +161,7 @@ async function main(argv: string[]): Promise<number> {
     apiKey: config.apiKey,
     extraHeaders: openCodeSessionHeaders(config.baseUrl, sessionId ?? randomUUID()),
   });
-  const registry = createDefaultRegistry();
+  const registry = createDefaultRegistry(skills);
   try {
     await registerToolPlugins(registry, parsed.plugins);
   } catch (error) {
@@ -210,8 +221,8 @@ async function main(argv: string[]): Promise<number> {
 
   const systemPrompt =
     config.systemPrompt === DEFAULT_SYSTEM_PROMPT
-      ? buildSystemPrompt({ workspace: workspace.root, mode })
-      : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode })}`;
+      ? buildSystemPrompt({ workspace: workspace.root, mode, skills })
+      : `${config.systemPrompt}\n\n${buildSystemPrompt({ workspace: workspace.root, mode, skills })}`;
 
   if (tuiMode) {
     const { runTui } = await import("./tui.js");
@@ -282,7 +293,7 @@ async function main(argv: string[]): Promise<number> {
     const childSystemPrompt = [
       "You are a focused subagent. Complete the assignment using tools, then return a concise result.",
       "",
-      buildSystemPrompt({ workspace: workspace.root, mode }),
+      buildSystemPrompt({ workspace: workspace.root, mode, skills }),
     ].join("\n");
     const child = new ToolRegistry(childRegistry.list());
     let text = "";

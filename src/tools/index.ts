@@ -8,9 +8,10 @@ import { writeXlsxTool } from "./office.js";
 import { writeDocxTool } from "./docx.js";
 import { writePptxTool } from "./pptx.js";
 import { readToolOutputTool } from "./artifact.js";
+import { createUseSkillTool, type Skill } from "../skills.js";
 
-export function createDefaultRegistry(): ToolRegistry {
-  return new ToolRegistry([
+export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
+  const tools = [
     readFileTool,
     writeFileTool,
     editFileTool,
@@ -24,7 +25,9 @@ export function createDefaultRegistry(): ToolRegistry {
     writeDocxTool,
     writePptxTool,
     readToolOutputTool,
-  ]);
+  ];
+  if (skills.length > 0) tools.push(createUseSkillTool(skills));
+  return new ToolRegistry(tools);
 }
 
 export { ToolRegistry } from "./registry.js";

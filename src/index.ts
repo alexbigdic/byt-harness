@@ -47,6 +47,16 @@ export { SessionStore, SessionNotFoundError, type SessionMeta } from "./session/
 export { Workspace, WorkspaceError } from "./workspace.js";
 export { ToolRegistry } from "./tools/registry.js";
 export { createDefaultRegistry } from "./tools/index.js";
+export {
+  createUseSkillTool,
+  discoverSkills,
+  parseSkillMarkdown,
+  skillCatalog,
+  SkillError,
+  type DiscoveredSkills,
+  type Skill,
+  type SkillSource,
+} from "./skills.js";
 export { loadToolPlugin, registerToolPlugins, type ToolPluginApi } from "./tools/plugin.js";
 export { defineTool, ToolError, type Tool, type ToolContext, type TodoItem } from "./tools/types.js";
 export { replayTrace } from "./session/replay.js";

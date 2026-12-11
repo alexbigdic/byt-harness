@@ -252,6 +252,33 @@ BYT_SANDBOX=off pnpm byt "..."
 沙箱不是完整的安全边界：它依赖平台工具，且允许的包缓存目录仍可写。不要用它执行
 不受信任的代码；真正需要强隔离时应使用容器/虚拟机。
 
+## 技能
+
+技能是可按需加载的提示词与流程说明，不会自动执行脚本。
+
+```text
+.byt/skills/<name>/SKILL.md
+~/.byt-harness/skills/<name>/SKILL.md
+```
+
+工作区技能优先于全局同名技能。`SKILL.md` 使用最小 frontmatter：
+
+```markdown
+---
+name: fix-failing-test
+description: Reproduce a failing test, make the smallest fix, rerun it
+---
+## Steps
+...
+```
+
+系统提示只包含技能名称和描述；模型在匹配任务时调用 `use_skill(name)` 加载正文。`.drafts` 目录不会被加载，草稿需要人工批准后才会生效。
+
+```bash
+byt skills list
+byt skills list --json
+```
+
 ## 配置
 
 优先级：命令行参数 > 环境变量 > `~/.byt-harness/config.json` > 默认值。

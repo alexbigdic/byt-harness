@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { PermissionMode } from "../permissions.js";
+import { skillCatalog, type Skill } from "../skills.js";
 
 const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
 const MAX_PROJECT_INSTRUCTIONS = 16 * 1024;
@@ -51,6 +52,7 @@ export function loadProjectInstructions(workspace: string): ProjectInstructions 
 export function buildSystemPrompt(options: {
   workspace: string;
   mode: PermissionMode;
+  skills?: Skill[];
 }): string {
   const instructions = loadProjectInstructions(options.workspace);
   return [
@@ -77,6 +79,10 @@ export function buildSystemPrompt(options: {
           `Project instructions (${instructions.file}):`,
           instructions.content,
         ]
+      : []),
+    "",
+    ...(options.skills && options.skills.length > 0
+      ? ["", skillCatalog(options.skills)]
       : []),
     "",
     `Current date: ${new Date().toISOString().slice(0, 10)}`,

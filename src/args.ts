@@ -11,6 +11,7 @@ Usage:
   byt eval [options]
   byt serve [options]
   byt mcp-serve [options]
+  byt skills [list] [-C|--workspace <dir>] [--json]
   byt doctor [-C|--workspace <dir>]
   byt init [--base-url <url>] [--model <name>] [--api-key <key>] [--force]
 
