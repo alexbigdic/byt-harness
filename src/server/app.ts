@@ -67,7 +67,9 @@ async function handleRequest(
     }
     const sessions = await options.sessionStore.list();
     sendJson(response, 200, {
-      sessions: sessions.filter((session) => session.workspace === options.harness.workspace.root),
+      sessions: sessions
+        .filter((session) => session.workspace === options.harness.workspace.root)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     });
     return;
   }

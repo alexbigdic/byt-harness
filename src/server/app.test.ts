@@ -230,3 +230,37 @@ test("HTTP run accepts the legacy session field", async () => {
     await sessions.cleanup();
   }
 });
+
+test("HTTP sessions are returned newest-first", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new ScriptedProvider([[]]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  const wsRoot = harness.workspace.root;
+  try {
+    await store.create({ workspace: wsRoot, model: "m", title: "older" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await store.create({ workspace: wsRoot, model: "m", title: "newest" });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const body = (await (await fetch(`http://127.0.0.1:${address.port}/api/sessions`)).json()) as {
+      sessions: Array<{ title: string }>;
+    };
+    assert.equal(body.sessions[0]?.title, "newest");
+    assert.ok(body.sessions.length >= 2);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
