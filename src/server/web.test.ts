@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { WEB_UI } from "./web.js";
+
+test("web UI embeds a syntactically valid script and loads session history", () => {
+  const match = WEB_UI.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(match?.[1], "script block is present");
+  assert.doesNotThrow(() => new Function(match[1]!));
+  assert.match(WEB_UI, /async function openSession\(id\)/);
+  assert.match(WEB_UI, /\/api\/sessions\/' \+ encodeURIComponent\(id\)/);
+});

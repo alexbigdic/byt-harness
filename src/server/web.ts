@@ -65,9 +65,33 @@ async function sessions() {
   for (const s of data.sessions) {
     const li = document.createElement('li'); li.textContent = s.title + ' · ' + s.id.slice(0, 8);
     li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
-    li.onclick = () => { session = s.id; out.textContent = ''; setStatus('session ' + s.id); sessions(); };
+    li.onclick = () => { void openSession(s.id); };
     list.appendChild(li);
   }
+}
+async function openSession(id) {
+  session = id;
+  out.textContent = '';
+  setStatus('loading session…');
+  try {
+    const r = await apiFetch('/api/sessions/' + encodeURIComponent(id));
+    if (!r.ok) { setStatus('cannot load session'); return; }
+    const data = await r.json();
+    for (const m of data.messages || []) {
+      if (m.role === 'user') {
+        line('You:\\n' + String(m.content || '') + '\\n\\n');
+      } else if (m.role === 'assistant') {
+        if (m.content) line('byt:\\n' + String(m.content) + '\\n\\n');
+        for (const call of m.tool_calls || []) {
+          line('→ ' + call.function.name + ' ' + call.function.arguments + '\\n');
+        }
+      } else if (m.role === 'tool' && m.content) {
+        line((m.name ? '✓ ' + m.name : '✓ tool') + ': ' + String(m.content).slice(0, 1000) + '\\n\\n');
+      }
+    }
+    setStatus('session ' + id);
+    sessions();
+  } catch (e) { setStatus(String(e)); }
 }
 async function createSession() {
   const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});

@@ -235,3 +235,6 @@ PLAN.md
   （行 offset/limit，路径 jail），新增 1 个测试（共 144 个）。复跑 26 个评测
   26/26，496,281 tokens / 344.6s；`large-log-triage` 从 9 turns/53k 降到
   6 turns/21k。
+
+- [x] M13.17 Web UI 会话历史 —— 2026-12-11：点击会话加载 `/api/sessions/:id`，
+  展示用户/助手消息、工具调用与结果；新增脚本语法/接口回归测试（共 146 个）。

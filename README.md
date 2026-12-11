@@ -2,15 +2,15 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.16 读取缓存 + 跨文件评测**
+当前进度：**M13.17 Web UI 会话历史**
 
-安装（npm）：`npm install -g byt-harness` —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 145 个测试
+pnpm test        # 146 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
