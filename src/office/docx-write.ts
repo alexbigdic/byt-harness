@@ -79,21 +79,21 @@ export function buildDocx(content: DocxContent): Buffer {
 function renderBlock(block: DocxBlock, index: number, blocks: DocxBlock[]): string {
   switch (block.type) {
     case "paragraph":
-      return paragraph(run(block.text));
+      return paragraph(inlineRuns(block.text));
     case "heading": {
       const level = Math.max(1, Math.min(6, block.level ?? 1));
-      return paragraph(run(block.text, { bold: true, size: headingSize(level) }), {
+      return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level) }), {
         style: `Heading${level}`,
       });
     }
     case "bullet": {
       const level = Math.max(0, Math.min(4, block.level ?? 0));
       const marker = ["• ", "  – ", "    · ", "      - ", "        · "][level] ?? "• ";
-      return paragraph(run(marker + block.text), { indent: level * 360 });
+      return paragraph(run(marker) + inlineRuns(block.text), { indent: level * 360 });
     }
     case "numbered": {
       const number = block.number ?? autoNumber(blocks, index);
-      return paragraph(run(`${number}. ${block.text}`), { indent: 0 });
+      return paragraph(run(`${number}. `) + inlineRuns(block.text), { indent: 0 });
     }
     case "table":
       return table(block);
@@ -116,12 +116,50 @@ function headingSize(level: number): number {
   return [32, 26, 24, 22, 22, 20][level - 1] ?? 22;
 }
 
-function run(text: string, options: { bold?: boolean; size?: number } = {}): string {
+interface RunStyle {
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  size?: number;
+}
+
+function run(text: string, options: RunStyle = {}): string {
   const props: string[] = [];
+  if (options.code) {
+    props.push('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>');
+    props.push('<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>');
+  }
   if (options.bold) props.push("<w:b/>");
+  if (options.italic) props.push("<w:i/>");
   if (options.size) props.push(`<w:sz w:val="${options.size}"/><w:szCs w:val="${options.size}"/>`);
   const rPr = props.length > 0 ? `<w:rPr>${props.join("")}</w:rPr>` : "";
   return `<w:r>${rPr}<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
+}
+
+/** Parse inline **bold**, *italic* / _italic_, and `code` markers into runs. */
+function inlineRuns(text: string, base: RunStyle = {}): string {
+  const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  const parts: Array<{ text: string; style: RunStyle }> = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > last) parts.push({ text: text.slice(last, index), style: base });
+    const token = match[0];
+    if (token.startsWith("**")) {
+      parts.push({ text: token.slice(2, -2), style: { ...base, bold: true } });
+    } else if (token.startsWith("__")) {
+      parts.push({ text: token.slice(2, -2), style: { ...base, bold: true } });
+    } else if (token.startsWith("`")) {
+      parts.push({ text: token.slice(1, -1), style: { ...base, code: true } });
+    } else if (token.startsWith("*")) {
+      parts.push({ text: token.slice(1, -1), style: { ...base, italic: true } });
+    } else {
+      parts.push({ text: token.slice(1, -1), style: { ...base, italic: true } });
+    }
+    last = index + token.length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), style: base });
+  return parts.map((part) => run(part.text, part.style)).join("");
 }
 
 function paragraph(
@@ -153,7 +191,7 @@ function table(block: Extract<DocxBlock, { type: "table" }>): string {
       const cells = Array.from({ length: columns }, (_, columnIndex) => {
         const value = row[columnIndex] ?? "";
         const bold = block.header === true && rowIndex === 0;
-        const cellText = paragraph(run(String(value), { bold }));
+        const cellText = paragraph(inlineRuns(String(value), { bold }));
         return (
           `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${cellText}</w:tc>`
         );

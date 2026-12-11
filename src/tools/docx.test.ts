@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { extractDocxText } from "../office/docx.js";
 import { buildDocx, textToBlocks, type DocxBlock } from "../office/docx-write.js";
+import { readZipEntries } from "../office/zip.js";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
 import { writeDocxTool } from "./docx.js";
@@ -99,4 +100,19 @@ test("write_docx rejects non-docx paths and oversized tables", async () => {
   } finally {
     await temp.cleanup();
   }
+});
+
+test("renders inline bold, italic and code runs", () => {
+  const data = buildDocx([
+    { type: "paragraph", text: "This is **bold**, *italic*, and `code`." },
+    { type: "paragraph", text: "Unmatched * stays literal" },
+  ]);
+  const xml = readZipEntries(data).get("word/document.xml")!.toString("utf8");
+  assert.match(xml, /<w:b\/>/);
+  assert.match(xml, /<w:i\/>/);
+  assert.match(xml, /Courier New/);
+  assert.match(xml, /w:fill="F1F5F9"/);
+  const text = extractDocxText(data);
+  assert.match(text, /This is bold, italic, and code\./);
+  assert.match(text, /Unmatched \* stays literal/);
 });

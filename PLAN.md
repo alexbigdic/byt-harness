@@ -261,3 +261,7 @@ PLAN.md
 - [x] M13.24 XLSX 公式评测 —— 2026-12-11：新增 `office-xlsx-formula` 任务，模型写入
   `{formula,value}` 单元格；DeepSeek V4.1 Flash 单次通过（13 turns、65,862 tokens、42.7s）。
   评测任务总数 31。
+- [x] M13.25 DOCX 行内格式 —— 2026-12-11：`buildDocx` 段落/标题/列表/表格单元格支持
+  `**bold**`、`*italic*`/`_italic_`、`` `code` ``，生成真正的 `<w:b/>`、`<w:i/>` 和
+  Courier New run；未配对的标记保持字面量；python-docx 实测可识别格式。新增 1 个测试
+  （共 170 个）。
