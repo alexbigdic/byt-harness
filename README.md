@@ -279,6 +279,19 @@ byt skills list
 byt skills list --json
 ```
 
+从重复的成功工作流生成草稿：
+
+```bash
+byt learn --dry-run
+byt learn
+byt skills drafts
+byt skills diff <name>
+byt skills approve <name>
+byt skills reject <name>
+```
+
+`learn` 只分析当前工作区的成功会话：要求正常结束、至少两次工具调用、没有明显的工具错误，并且同一归一化工具序列至少出现两次。草稿写入 `.byt/skills/.drafts`，不会进入系统提示；只有 `approve` 后才会被加载。
+
 ## 配置
 
 优先级：命令行参数 > 环境变量 > `~/.byt-harness/config.json` > 默认值。

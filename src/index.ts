@@ -57,6 +57,23 @@ export {
   type Skill,
   type SkillSource,
 } from "./skills.js";
+export {
+  analyzeSessions,
+  extractToolSequence,
+  isSuccessfulSession,
+  normalizeToolCall,
+  type LearningAnalysis,
+  type LearningCandidate,
+  type LearningOptions,
+} from "./skills-learning.js";
+export {
+  approveDraft,
+  listDrafts,
+  readDraft,
+  rejectDraft,
+  writeGeneratedDraft,
+  type SkillDraft,
+} from "./skills-drafts.js";
 export { loadToolPlugin, registerToolPlugins, type ToolPluginApi } from "./tools/plugin.js";
 export { defineTool, ToolError, type Tool, type ToolContext, type TodoItem } from "./tools/types.js";
 export { replayTrace } from "./session/replay.js";

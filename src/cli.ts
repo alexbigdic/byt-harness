@@ -29,6 +29,7 @@ import { McpManager } from "./mcp/manager.js";
 import { createDefaultRegistry } from "./tools/index.js";
 import { discoverSkills } from "./skills.js";
 import { skillsMain } from "./skills-cli.js";
+import { learnMain } from "./learn-cli.js";
 import { registerToolPlugins } from "./tools/plugin.js";
 import { ToolRegistry } from "./tools/registry.js";
 import { mcpServeMain } from "./mcp/cli.js";
@@ -41,6 +42,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "serve") return serveMain(argv.slice(1));
   if (argv[0] === "mcp-serve") return mcpServeMain(argv.slice(1));
   if (argv[0] === "skills") return skillsMain(argv.slice(1));
+  if (argv[0] === "learn") return learnMain(argv.slice(1));
   if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   if (argv[0] === "init") return initMain(argv.slice(1));
   const parsed = parseArgs(argv);
