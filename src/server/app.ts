@@ -130,7 +130,12 @@ async function runStream(
     sendJson(response, 400, { error: "prompt is required" });
     return;
   }
-  const requestedSession = typeof body.sessionId === "string" ? body.sessionId : undefined;
+  const requestedSession =
+    typeof body.sessionId === "string"
+      ? body.sessionId
+      : typeof body.session === "string"
+        ? body.session
+        : undefined;
   let sessionId = requestedSession;
   if (sessionId !== undefined && !options.sessionStore) {
     sendJson(response, 400, { error: "sessions are disabled" });

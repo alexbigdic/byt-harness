@@ -8,7 +8,7 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   assert.doesNotThrow(() => new Function(match[1]!));
   assert.match(WEB_UI, /async function openSession\(id\)/);
   assert.match(WEB_UI, /\/api\/sessions\/' \+ encodeURIComponent\(id\)/);
-  assert.match(WEB_UI, /sessionId:session/);
+  assert.match(WEB_UI, /sessionId:activeId/);
   assert.match(WEB_UI, /e\.key !== 'Enter'/);
   assert.doesNotMatch(WEB_UI, /JSON\.stringify\(\{prompt,session\}\)/);
 });

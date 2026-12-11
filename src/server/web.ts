@@ -18,22 +18,23 @@ section.chat{display:flex;flex-direction:column;min-width:0;padding:16px;gap:10p
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
 .row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
 button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
-#status{color:var(--muted);font-size:12px;min-height:18px}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
+#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.23.3</span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
 <pre id="output"></pre>
 <textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
+<div class="hint">Enter 发送 · Shift+Enter 换行</div>
 <div class="row"><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
 </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let session = null, controller = null;
+let session = new URLSearchParams(location.search).get('session') || null, controller = null;
 let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
 function withAuth(extra) {
@@ -55,6 +56,11 @@ async function apiFetch(url, options = {}) {
 }
 function line(text) { out.textContent += text; out.scrollTop = out.scrollHeight; }
 function setStatus(text) { $('status').textContent = text || ''; }
+function rememberSession(id) {
+  session = id;
+  try { history.replaceState(null, '', '?session=' + encodeURIComponent(id)); } catch {}
+  $('session-label').textContent = id ? '· ' + id.slice(0, 8) : '· new session';
+}
 async function health() {
   const r = await apiFetch('/api/health'); const h = await r.json();
   $('model').textContent = h.model; $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
@@ -70,7 +76,7 @@ async function sessions() {
   }
 }
 async function openSession(id) {
-  session = id;
+  rememberSession(id);
   out.textContent = '';
   setStatus('loading session…');
   try {
@@ -96,7 +102,7 @@ async function openSession(id) {
 async function createSession() {
   const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
   if (!r.ok) { setStatus('cannot create session'); return; }
-  const meta = await r.json(); session = meta.id; out.textContent = ''; setStatus('session ' + session); sessions();
+  const meta = await r.json(); rememberSession(meta.id); out.textContent = ''; setStatus('session ' + session); sessions();
 }
 function handleChunk(chunk) {
   const lines = chunk.split('\\n'); let event = 'message'; let data = '';
@@ -107,17 +113,19 @@ function handleChunk(chunk) {
   else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
   else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
-  else if (event === 'meta' && value.session) { session = value.session; sessions(); }
+  else if (event === 'meta' && value.session) { rememberSession(value.session); sessions(); }
   else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
   else if (event === 'done') { setStatus('done'); }
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
+  const activeId = session || document.querySelector('#sessions li.active')?.dataset.id || null;
+  if (activeId) rememberSession(activeId);
   $('prompt').value = '';
-  out.textContent = ''; setStatus('running…'); $('send').disabled = true; $('stop').disabled = false;
+  out.textContent = ''; setStatus(activeId ? 'continuing ' + activeId : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
-    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:session})});
+    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId})});
     if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
     const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     while (true) {
@@ -136,7 +144,7 @@ $('prompt').addEventListener('keydown', (e) => {
   e.preventDefault();
   void send();
 });
-health(); sessions();
+health(); sessions().then(() => { if (session) void openSession(session); });
 </script>
 </body>
 </html>`;

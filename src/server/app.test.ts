@@ -183,3 +183,50 @@ test("HTTP server rejects concurrent runs for one session", async () => {
     await sessions.cleanup();
   }
 });
+
+test("HTTP run accepts the legacy session field", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new ScriptedProvider([
+      [{ type: "text_delta", text: "first" }, { type: "finish", reason: "stop" }],
+      [{ type: "text_delta", text: "second" }, { type: "finish", reason: "stop" }],
+    ]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+    const first = await (await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "first" }),
+    })).text();
+    const metaLine = first.split("\n").find((line) => line.startsWith("data: ") && line.includes('"session"'));
+    assert.ok(metaLine);
+    const sessionId = (JSON.parse(metaLine.slice(6)) as { session: string }).session;
+    const second = await (await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "second", session: sessionId }),
+    })).text();
+    assert.match(second, new RegExp(`"session":"${sessionId}"`));
+    const detail = (await (await fetch(`${base}/api/sessions/${sessionId}`)).json()) as {
+      messages: Array<{ role: string }>;
+    };
+    assert.equal(detail.messages.length, 4);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
