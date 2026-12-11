@@ -2,6 +2,7 @@ import { createZip } from "./zip-write.js";
 
 const MAX_ROWS = 10_000;
 const MAX_COLUMNS = 200;
+const MAX_SHEETS = 50;
 const INVALID_SHEET_CHARS = /[\[\]:*?/\\]/g;
 
 export interface XlsxRowsInput {
@@ -9,33 +10,57 @@ export interface XlsxRowsInput {
   rows: Array<Array<string | number | null>>;
 }
 
-/** Build a single-sheet XLSX workbook from row-oriented data. */
-export function buildXlsx(input: XlsxRowsInput): Buffer {
-  if (input.rows.length === 0) throw new Error("XLSX needs at least one row");
-  if (input.rows.length > MAX_ROWS) throw new Error(`XLSX row limit is ${MAX_ROWS}`);
-  const columns = Math.max(...input.rows.map((row) => row.length));
-  if (columns === 0) throw new Error("XLSX needs at least one column");
-  if (columns > MAX_COLUMNS) throw new Error(`XLSX column limit is ${MAX_COLUMNS}`);
-  const sheetName = sanitizeSheetName(input.sheet);
+export interface XlsxSheetsInput {
+  sheets: XlsxRowsInput[];
+}
 
-  const rowsXml = input.rows
-    .map((row, rowIndex) => {
-      const cells = row
-        .map((value, columnIndex) => {
-          if (value === null || value === "") return "";
-          const ref = `${columnName(columnIndex + 1)}${rowIndex + 1}`;
-          if (typeof value === "number") {
-            if (!Number.isFinite(value)) throw new Error(`Invalid number at ${ref}`);
-            return `<c r="${ref}"><v>${value}</v></c>`;
-          }
-          return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
-        })
-        .join("");
-      return `<row r="${rowIndex + 1}">${cells}</row>`;
-    })
+type XlsxInput = XlsxRowsInput | XlsxSheetsInput;
+
+function isSheetsInput(input: XlsxInput): input is XlsxSheetsInput {
+  return Array.isArray((input as XlsxSheetsInput).sheets);
+}
+
+/** Build an XLSX workbook from one or more named worksheets. */
+export function buildXlsx(input: XlsxInput): Buffer {
+  const sheetInputs = isSheetsInput(input)
+    ? input.sheets
+    : [{ sheet: input.sheet, rows: input.rows }];
+  if (sheetInputs.length === 0) throw new Error("XLSX needs at least one sheet");
+  if (sheetInputs.length > MAX_SHEETS) throw new Error(`XLSX sheet limit is ${MAX_SHEETS}`);
+
+  const usedNames = new Set<string>();
+  const sheets = sheetInputs.map((sheetInput, sheetIndex) => {
+    validateRows(sheetInput.rows);
+    const rowsXml = renderRows(sheetInput.rows);
+    const rawName = sheetInput.sheet ?? (sheetInputs.length === 1 ? "Sheet1" : `Sheet${sheetIndex + 1}`);
+    let name = sanitizeSheetName(rawName);
+    while (usedNames.has(name.toLowerCase())) {
+      name = `${name.slice(0, 28)}_${usedNames.size + 1}`.slice(0, 31);
+    }
+    usedNames.add(name.toLowerCase());
+    return { name, rowsXml, relId: `rId${sheetIndex + 1}`, file: `sheet${sheetIndex + 1}.xml` };
+  });
+
+  const overrides = sheets
+    .map(
+      (sheet, index) =>
+        `<Override PartName="/xl/worksheets/${sheet.file}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("");
+  const sheetTags = sheets
+    .map(
+      (sheet, index) =>
+        `<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}" r:id="${sheet.relId}"/>`,
+    )
+    .join("");
+  const relTags = sheets
+    .map(
+      (sheet, index) =>
+        `<Relationship Id="${sheet.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/${sheet.file}"/>`,
+    )
     .join("");
 
-  return createZip([
+  const parts = [
     {
       name: "[Content_Types].xml",
       data:
@@ -44,7 +69,7 @@ export function buildXlsx(input: XlsxRowsInput): Buffer {
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        overrides +
         "</Types>",
     },
     {
@@ -61,7 +86,7 @@ export function buildXlsx(input: XlsxRowsInput): Buffer {
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        `<sheets><sheet name="${xmlEscape(sheetName)}" sheetId="1" r:id="rId1"/></sheets>` +
+        `<sheets>${sheetTags}</sheets>` +
         "</workbook>",
     },
     {
@@ -69,17 +94,46 @@ export function buildXlsx(input: XlsxRowsInput): Buffer {
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+        relTags +
         "</Relationships>",
     },
-    {
-      name: "xl/worksheets/sheet1.xml",
+    ...sheets.map((sheet) => ({
+      name: `xl/worksheets/${sheet.file}`,
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        `<sheetData>${rowsXml}</sheetData></worksheet>`,
-    },
-  ]);
+        `<sheetData>${sheet.rowsXml}</sheetData></worksheet>`,
+    })),
+  ];
+
+  return createZip(parts);
+}
+
+function validateRows(rows: Array<Array<string | number | null>>): void {
+  if (rows.length === 0) throw new Error("XLSX needs at least one row");
+  if (rows.length > MAX_ROWS) throw new Error(`XLSX row limit is ${MAX_ROWS}`);
+  const columns = Math.max(...rows.map((row) => row.length));
+  if (columns === 0) throw new Error("XLSX needs at least one column");
+  if (columns > MAX_COLUMNS) throw new Error(`XLSX column limit is ${MAX_COLUMNS}`);
+}
+
+function renderRows(rows: Array<Array<string | number | null>>): string {
+  return rows
+    .map((row, rowIndex) => {
+      const cells = row
+        .map((value, columnIndex) => {
+          if (value === null || value === "") return "";
+          const ref = `${columnName(columnIndex + 1)}${rowIndex + 1}`;
+          if (typeof value === "number") {
+            if (!Number.isFinite(value)) throw new Error(`Invalid number at ${ref}`);
+            return `<c r="${ref}"><v>${value}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+        })
+        .join("");
+      return `<row r="${rowIndex + 1}">${cells}</row>`;
+    })
+    .join("");
 }
 
 function sanitizeSheetName(name: string | undefined): string {

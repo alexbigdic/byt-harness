@@ -248,3 +248,7 @@ PLAN.md
 - [x] M13.20 富文本 DOCX 评测 —— 2026-12-11：新增 `office-docx-rich` 任务，模型使用
   结构化块创建含标题/表格/段落的 DOCX；DeepSeek V4.1 Flash 单次通过（25 turns、
   156,052 tokens、141.7s）。评测任务总数 29。
+- [x] M13.21 多工作表 XLSX —— 2026-12-11：`buildXlsx` 接受 `{sheets:[{sheet,rows}]}`，
+  生成多张命名工作表（名称清洗/去重，最多 50 张）；`write_xlsx` 保持单表 `rows`
+  参数兼容并支持 `sheets`；`read_file` 对 XLSX 增加 `sheet` 参数（名称或 1-based 序号），
+  缓存键隔离；新增 4 个测试（共 167 个）。

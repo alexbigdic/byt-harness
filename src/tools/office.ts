@@ -6,7 +6,14 @@ import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError } from "./types.js";
 
 const cellSchema = z.union([z.string(), z.number(), z.null()]);
-const schema = z.object({
+const sheetSchema = z.object({
+  sheet: z.string().optional().describe("Worksheet name"),
+  rows: z
+    .array(z.array(cellSchema))
+    .min(1)
+    .describe("Row-major cells; strings, numbers, or null for an empty cell"),
+});
+const legacySchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
   sheet: z.string().optional().describe("Worksheet name (default: Sheet1)"),
   rows: z
@@ -14,17 +21,30 @@ const schema = z.object({
     .min(1)
     .describe("Row-major cells; strings, numbers, or null for an empty cell"),
 });
+const multiSchema = z.object({
+  path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
+  sheets: z
+    .array(sheetSchema)
+    .min(1)
+    .describe("Worksheets, each with a name and row-major cells"),
+});
+const schema = z.union([legacySchema, multiSchema]);
 
 export const writeXlsxTool = defineTool({
   name: "write_xlsx",
   description:
-    "Create a .xlsx spreadsheet with one worksheet from row-major data. " +
+    "Create an .xlsx spreadsheet from row-major data. Provide `rows` for one sheet, " +
+    "or `sheets` (an array of {sheet, rows}) for multiple named worksheets. " +
     "Strings are written literally (not as formulas); null leaves a cell empty.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_xlsx:${input.path}`,
   preview(input, workspace) {
-    return `write_xlsx ${workspace.relative(workspace.resolve(input.path))} (${input.rows.length} rows)`;
+    const count = "sheets" in input ? input.sheets.length : 1;
+    const rows = "sheets" in input
+      ? input.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0)
+      : input.rows.length;
+    return `write_xlsx ${workspace.relative(workspace.resolve(input.path))} (${count} sheet(s), ${rows} rows)`;
   },
   async execute(input, ctx) {
     if (!input.path.toLowerCase().endsWith(".xlsx")) {
@@ -33,12 +53,27 @@ export const writeXlsxTool = defineTool({
     const abs = ctx.workspace.resolve(input.path);
     const info = await stat(abs).catch(() => null);
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
-    const data = buildXlsx({ sheet: input.sheet, rows: input.rows });
+    let data: Buffer;
+    let rowCount: number;
+    let sheetCount: number;
+    try {
+      if ("sheets" in input) {
+        data = buildXlsx({ sheets: input.sheets });
+        rowCount = input.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0);
+        sheetCount = input.sheets.length;
+      } else {
+        data = buildXlsx({ sheet: input.sheet, rows: input.rows });
+        rowCount = input.rows.length;
+        sheetCount = 1;
+      }
+    } catch (error) {
+      throw new ToolError(`Cannot build XLSX: ${error instanceof Error ? error.message : String(error)}`);
+    }
     if (data.length > 20 * 1024 * 1024) {
       throw new ToolError("Generated XLSX exceeds the 20 MiB limit");
     }
     await mkdir(dirname(abs), { recursive: true });
     await atomicWrite(abs, data);
-    return `Wrote ${data.length} bytes to ${ctx.workspace.relative(abs)} (${input.rows.length} rows).`;
+    return `Wrote ${data.length} bytes to ${ctx.workspace.relative(abs)} (${sheetCount} sheet(s), ${rowCount} rows).`;
   },
 });

@@ -16,8 +16,9 @@ export function readCacheKey(
   kind: "text" | "office" | "pdf",
   offset: number | undefined,
   limit: number | undefined,
+  variant?: string,
 ): string {
-  return `${path}\0${kind}\0${offset ?? 1}\0${limit ?? 500}`;
+  return `${path}\0${kind}\0${offset ?? 1}\0${limit ?? 500}\0${variant ?? ""}`;
 }
 
 /** Text files use mtime+size; binary/Office files can pass a content hash. */

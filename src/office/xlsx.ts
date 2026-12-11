@@ -1,17 +1,47 @@
 import { OfficeError, readZipEntries } from "./zip.js";
 import { decodeXmlEntities } from "./xml.js";
 
-/** Extract the first worksheet as tab-separated text. */
-export function extractXlsxText(data: Buffer): string {
-  const entries = readZipEntries(data);
-  const sharedStrings = parseSharedStrings(entries.get("xl/sharedStrings.xml"));
-  const sheetNames = [...entries.keys()]
+interface SheetEntry {
+  name: string;
+  path: string;
+  number: number;
+}
+
+function listSheets(entries: Map<string, Buffer>): SheetEntry[] {
+  const shared = [...entries.keys()]
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
     .sort((a, b) => sheetNumber(a) - sheetNumber(b));
-  const sheetName = sheetNames[0];
-  if (!sheetName) throw new OfficeError("XLSX is missing worksheets");
+  return shared.map((path) => ({
+    path,
+    number: sheetNumber(path),
+    name: sheetNameFromPath(path, entries),
+  }));
+}
 
-  const sheet = entries.get(sheetName)!.toString("utf8");
+function sheetNameFromPath(path: string, entries: Map<string, Buffer>): string {
+  const workbook = entries.get("xl/workbook.xml")?.toString("utf8");
+  if (workbook) {
+    const number = sheetNumber(path);
+    const matches = [...workbook.matchAll(/<sheet\b([^>]*)\/?>/g)];
+    const tag = matches[number - 1]?.[1];
+    const name = tag && /\bname="([^"]*)"/.exec(tag)?.[1];
+    if (name) return decodeXmlEntities(name);
+  }
+  return `Sheet${sheetNumber(path)}`;
+}
+
+/** Extract an XLSX worksheet as tab-separated text. */
+export function extractXlsxText(
+  data: Buffer,
+  options: { sheet?: string | number } = {},
+): string {
+  const entries = readZipEntries(data);
+  const sharedStrings = parseSharedStrings(entries.get("xl/sharedStrings.xml"));
+  const sheets = listSheets(entries);
+  const selected = selectSheet(sheets, options.sheet);
+  if (!selected) throw new OfficeError("XLSX is missing worksheets");
+
+  const sheet = entries.get(selected.path)!.toString("utf8");
   const rows: string[] = [];
   for (const rowMatch of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const cells: string[] = [];
@@ -26,6 +56,34 @@ export function extractXlsxText(data: Buffer): string {
     if (cells.length > 0) rows.push(cells.join("\t"));
   }
   return rows.join("\n");
+}
+
+/** List worksheet names in workbook order. */
+export function listXlsxSheets(data: Buffer): string[] {
+  return listSheets(readZipEntries(data)).map((sheet) => sheet.name);
+}
+
+function selectSheet(
+  sheets: SheetEntry[],
+  selector: string | number | undefined,
+): SheetEntry | undefined {
+  if (selector === undefined) return sheets[0];
+  if (typeof selector === "number") {
+    if (!Number.isInteger(selector) || selector < 1) {
+      throw new OfficeError(`Sheet index must be a positive integer, got ${selector}`);
+    }
+    const found = sheets.find((sheet) => sheet.number === selector);
+    if (!found) throw new OfficeError(`Sheet ${selector} not found`);
+    return found;
+  }
+  const lower = selector.trim().toLowerCase();
+  const found = sheets.find((sheet) => sheet.name.toLowerCase() === lower);
+  if (!found) {
+    throw new OfficeError(
+      `Sheet "${selector}" not found. Available: ${sheets.map((sheet) => sheet.name).join(", ")}`,
+    );
+  }
+  return found;
 }
 
 function parseSharedStrings(xml: Buffer | undefined): string[] {

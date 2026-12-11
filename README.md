@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 163 个测试
+pnpm test        # 167 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -62,6 +62,9 @@ for await (const event of harness.stream("检查项目结构")) {
 
 Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 次，尊重 `Retry-After`）；
 一旦已经输出流式内容，不会自动重放，避免重复文本或重复工具调用。
+
+`write_xlsx` 支持单个 `rows` 或多个 `sheets`（`{sheet, rows}` 数组），
+`read_file` 对 `.xlsx` 可用 `sheet` 参数按名称或 1-based 序号选择工作表，默认第一张。
 
 `write_docx` 支持纯文本或结构化块：`heading`(level 1-6)、`bullet`、`numbered`、
 `table`(rows/header)、`paragraph`、`rule`，可生成标题、列表、表格和分隔线；

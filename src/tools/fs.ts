@@ -26,13 +26,18 @@ const readSchema = z.object({
     .max(2000)
     .optional()
     .describe("Maximum number of lines to return (default 500)"),
+  sheet: z
+    .union([z.string().min(1), z.number().int().positive()])
+    .optional()
+    .describe("For .xlsx, worksheet name or 1-based index (default: first sheet)"),
 });
 
 export const readFileTool = defineTool({
   name: "read_file",
   description:
     "Read a UTF-8 text file, or extract text from .docx/.xlsx/.pptx office documents " +
-    "or .pdf files (PDF requires pdftotext from Poppler). Returns a header with the " +
+    "or .pdf files (PDF requires pdftotext from Poppler). For .xlsx, pass sheet to select " +
+    "a worksheet by name or 1-based index (default: first). Returns a header with the " +
     "line range and the selected lines.",
   readOnly: true,
   parameters: readSchema,
@@ -51,7 +56,8 @@ export const readFileTool = defineTool({
     const offset = input.offset ?? 1;
     const limit = input.limit ?? 500;
     const kind = office ? "office" : pdf ? "pdf" : "text";
-    const cacheKey = readCacheKey(abs, kind, offset, limit);
+    const sheetVariant = input.sheet === undefined ? undefined : String(input.sheet);
+    const cacheKey = readCacheKey(abs, kind, offset, limit, sheetVariant);
     const fingerprint = readFingerprint(info);
     const cached = getCachedRead(cacheKey, fingerprint);
     if (cached !== undefined) return cached;
@@ -65,7 +71,7 @@ export const readFileTool = defineTool({
     if (office) {
       let text: string;
       try {
-        text = extractOfficeText(abs, await readFile(abs));
+        text = extractOfficeText(abs, await readFile(abs), { sheet: input.sheet });
       } catch (error) {
         throw new ToolError(
           `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,

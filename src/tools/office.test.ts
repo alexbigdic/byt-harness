@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readZipEntries } from "../office/zip.js";
 import { extractXlsxText } from "../office/xlsx.js";
 import { buildXlsx } from "../office/xlsx-write.js";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
 import { writeXlsxTool } from "./office.js";
+import { readFileTool } from "./fs.js";
 import type { ToolContext } from "./types.js";
+
+function readAllEntries(data: Buffer): Map<string, string> {
+  const entries = readZipEntries(data);
+  return new Map([...entries].map(([name, value]) => [name, value.toString("utf8")]));
+}
 
 test("builds an XLSX that read_file can parse", () => {
   const data = buildXlsx({
@@ -53,6 +60,93 @@ test("write_xlsx rejects non-xlsx paths", async () => {
     await assert.rejects(
       () => writeXlsxTool.execute({ path: "report.csv", rows: [["x"]] }, ctx),
       /requires a \.xlsx path/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("buildXlsx creates multiple named worksheets", () => {
+  const data = buildXlsx({
+    sheets: [
+      { sheet: "Q1", rows: [["Month", "Revenue"], ["Jan", 10]] },
+      { sheet: "Q2", rows: [["Month", "Revenue"], ["Apr", 20]] },
+    ],
+  });
+  const entries = readAllEntries(data);
+  const workbook = entries.get("xl/workbook.xml")!;
+  assert.match(workbook, /name="Q1"/);
+  assert.match(workbook, /name="Q2"/);
+  assert.ok(entries.has("xl/worksheets/sheet1.xml"));
+  assert.ok(entries.has("xl/worksheets/sheet2.xml"));
+  // extractXlsxText reads the first worksheet.
+  assert.equal(extractXlsxText(data), "Month\tRevenue\nJan\t10");
+});
+
+test("write_xlsx tool accepts multiple sheets", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    const result = await writeXlsxTool.execute(
+      {
+        path: "book.xlsx",
+        sheets: [
+          { sheet: "Summary", rows: [["Metric", "Value"], ["Total", 100]] },
+          { sheet: "Details", rows: [["Item", "Qty"], ["Widget", 2]] },
+        ],
+      },
+      ctx,
+    );
+    assert.match(result, /2 sheet\(s\), 4 rows/);
+    const entries = readAllEntries(await readFile(join(temp.root, "book.xlsx")));
+    assert.match(entries.get("xl/workbook.xml")!, /name="Summary"/);
+    assert.match(entries.get("xl/workbook.xml")!, /name="Details"/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("buildXlsx sanitizes invalid sheet names and deduplicates", () => {
+  const data = buildXlsx({
+    sheets: [
+      { sheet: "a/b", rows: [["A", 1]] },
+      { sheet: "a?b", rows: [["B", 2]] },
+    ],
+  });
+  const workbook = readAllEntries(data).get("xl/workbook.xml")!;
+  assert.match(workbook, /name="a_b"/);
+  assert.match(workbook, /name="a_b_2"/);
+});
+
+test("reads a selected XLSX worksheet by name and by index", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const data = buildXlsx({
+      sheets: [
+        { sheet: "Q1", rows: [["Month", "Revenue"], ["Jan", 10]] },
+        { sheet: "Q2", rows: [["Month", "Revenue"], ["Apr", 20]] },
+      ],
+    });
+    const path = join(temp.root, "book.xlsx");
+    await writeFile(path, data);
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    const byName = await readFileTool.execute({ path: "book.xlsx", sheet: "Q2" }, ctx);
+    assert.match(byName, /Apr\t20/);
+    assert.doesNotMatch(byName, /Jan/);
+    const byIndex = await readFileTool.execute({ path: "book.xlsx", sheet: 1 }, ctx);
+    assert.match(byIndex, /Jan\t10/);
+    assert.doesNotMatch(byIndex, /Apr/);
+    await assert.rejects(
+      () => readFileTool.execute({ path: "book.xlsx", sheet: "Missing" }, ctx),
+      /Sheet "Missing" not found/,
     );
   } finally {
     await temp.cleanup();
