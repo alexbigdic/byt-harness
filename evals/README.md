@@ -36,15 +36,19 @@ pnpm eval \
   --repeat 3
 ```
 
-2026-12-11 基线：**26/26 通过（单轮）**；496,281 tokens，344.6s（大输出落盘后复跑）。包含 7 个 Office 任务
-（DOCX/XLSX/PPTX 读取、DOCX/XLSX/PPTX 创建、跨文档对账）。
+2026-12-11 基线：**28/28 通过（单轮）**；591,027 tokens，495.1s（读取缓存 + 跨文件任务后）。
+包含 7 个 Office 任务（DOCX/XLSX/PPTX 读取、DOCX/XLSX/PPTX 创建、跨文档对账）。
 
-新增的 2 个任务：
+较长的跨文件/多轮反馈任务：
 
 - `debug-async-cache`：并发 in-flight 去重、TTL、失败不缓存，修复 JS 测试；6 turns，
   20,681 tokens。
 - `large-log-triage`：约 1.2MB 日志中聚合最高频错误码，写出精确答案；6 turns，
   21,379 tokens（落盘机制后）。
+- `multi-file-library`：`store.js`/`loans.js`/`index.js` 三个源文件，检查库存、UTC 到期日、
+  逾期费、借还状态和快照；7 turns / 37,977 tokens（单独跑 11 turns）。
+- `multi-file-orders`：`money.js`/`pricing.js`/`orders.js`/`report.js` 四层管线，修复百分比、
+  税、库存扣减、状态和报表；10 turns / 56,443 tokens。
 
-任务仍偏饱和（26/26）；下一步应引入更长的跨文件改动、需要多轮测试反馈的任务，
-以及更接近真实办公数据规模的多文档 fixture。
+任务仍有饱和迹象（28/28）；下一步应引入更长的多阶段任务，并把真实失败轨迹（测试日志）
+作为上下文，而不是只给绿色测试。

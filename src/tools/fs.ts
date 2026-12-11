@@ -3,6 +3,13 @@ import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } fr
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { extractOfficeText, extractPdfText, isOfficePath } from "../office/index.js";
+import {
+  getCachedRead,
+  invalidateReadCache,
+  readCacheKey,
+  readFingerprint,
+  setCachedRead,
+} from "./read-cache.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -41,6 +48,20 @@ export const readFileTool = defineTool({
       throw new ToolError(`File is too large (${info.size} bytes); maximum is ${maxBytes}`);
     }
 
+    const offset = input.offset ?? 1;
+    const limit = input.limit ?? 500;
+    const kind = office ? "office" : pdf ? "pdf" : "text";
+    const cacheKey = readCacheKey(abs, kind, offset, limit);
+    const fingerprint = readFingerprint(info);
+    const cached = getCachedRead(cacheKey, fingerprint);
+    if (cached !== undefined) return cached;
+
+    const remember = (text: string, suffix?: string): string => {
+      const result = formatLines(rel, text, offset, limit, suffix);
+      setCachedRead(cacheKey, fingerprint, result);
+      return result;
+    };
+
     if (office) {
       let text: string;
       try {
@@ -50,12 +71,12 @@ export const readFileTool = defineTool({
           `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      return formatLines(rel, text, input.offset, input.limit, "extracted text");
+      return remember(text, "extracted text");
     }
 
     if (pdf) {
       try {
-        return formatLines(rel, await extractPdfText(abs), input.offset, input.limit, "extracted text");
+        return remember(await extractPdfText(abs), "extracted text");
       } catch (error) {
         throw new ToolError(
           `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,
@@ -65,7 +86,7 @@ export const readFileTool = defineTool({
 
     const content = await readFile(abs, "utf8");
     if (content.includes("\0")) throw new ToolError(`File appears to be binary: ${input.path}`);
-    return formatLines(rel, content, input.offset, input.limit);
+    return remember(content);
   },
 });
 
@@ -93,6 +114,7 @@ export const writeFileTool = defineTool({
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
     await mkdir(dirname(abs), { recursive: true });
     await atomicWrite(abs, input.content);
+    invalidateReadCache(abs);
     return `Wrote ${Buffer.byteLength(input.content)} bytes to ${ctx.workspace.relative(abs)}.`;
   },
 });
@@ -150,6 +172,7 @@ export const editFileTool = defineTool({
       ? content.split(input.old_string).join(input.new_string)
       : content.replace(input.old_string, input.new_string);
     await atomicWrite(abs, updated);
+    invalidateReadCache(abs);
     return `Replaced ${occurrences} occurrence${occurrences === 1 ? "" : "s"} in ${ctx.workspace.relative(abs)}.`;
   },
 });

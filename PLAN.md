@@ -105,7 +105,7 @@ src/
   agent/{loop,prompt}.ts
   context/{tokens,compact}.ts
   providers/{types,openai,sse}.ts
-  tools/{registry,fs,search,shell,todo,plugin,subagent,docx,office,pptx,artifact}.ts
+  tools/{registry,fs,read-cache,search,shell,todo,plugin,subagent,docx,office,pptx,artifact}.ts
   office/{zip,docx,xlsx,pptx,pdf,*-write}.ts
   session/{store,history,replay}.ts
   eval/{runner,cli}.ts
@@ -224,6 +224,12 @@ PLAN.md
   的评测任务。
 - [x] M13.11 启动优化 —— 2026-12-11：TUI 的 Ink/React 与 `pptxgenjs` 改为按需动态
   导入，普通 CLI 启动不再加载它们。
+- [x] M13.15 读取缓存 —— 2026-12-11：`read_file` 按路径/窗口/文件指纹缓存文本、
+  Office、PDF 提取结果；mtime+size 失效，进程内写入/编辑主动失效；64 条/8M 字符
+  LRU；新增 1 个测试（共 145 个）。
+- [x] M13.16 跨文件评测 —— 2026-12-11：新增 `multi-file-library`（3 个源文件、6 个测试、
+  跨文件库存/日期/费用）与 `multi-file-orders`（4 个源文件、7 个测试、金额/折扣/税/
+  库存/报表）；全量 28/28 单轮 591,027 tokens / 495.1s。
 - [x] M13.14 大输出落盘 —— 2026-12-11：超过 40k 字符的工具结果写入会话
   `artifacts/`，上下文只保留前 4k 预览和文件名；新增只读 `read_tool_output`
   （行 offset/limit，路径 jail），新增 1 个测试（共 144 个）。复跑 26 个评测

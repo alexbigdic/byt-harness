@@ -2,13 +2,13 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.14 大输出落盘 + 文档同步（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
+当前进度：**M13.16 读取缓存 + 跨文件评测（暂不发布 npm）** —— Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 144 个测试
+pnpm test        # 145 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -328,11 +328,11 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 26 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
-多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总，以及
-DOCX/XLSX/PPTX 读取与 DOCX/XLSX/PPTX 创建。
-2026-12-11 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：26/26 通过，
-496,281 tokens，344.6s（seatbelt 沙箱下）。
+当前 28 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
+以及 DOCX/XLSX/PPTX 读取与 DOCX/XLSX/PPTX 创建。
+2026-12-11 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：28/28 通过，
+591,027 tokens，495.1s（seatbelt 沙箱下）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。
