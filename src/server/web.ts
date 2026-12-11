@@ -6,30 +6,32 @@ export const WEB_UI = `<!doctype html>
 <title>byt harness</title>
 <style>
 :root{color-scheme:dark;--bg:#111318;--panel:#171a21;--line:#2a2f3a;--text:#e6e8ee;--muted:#9aa3b2;--accent:#7aa2ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
 header b{font-size:16px}header span{color:var(--muted)}
-main{display:grid;grid-template-columns:240px 1fr;height:calc(100vh - 49px)}
-aside{border-right:1px solid var(--line);padding:12px;overflow:auto}
-aside button{width:100%;margin-bottom:10px}ul{list-style:none;padding:0;margin:0}li{padding:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:12px;overflow:hidden}
+main{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;overflow:hidden}
+aside{border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+aside button{width:100%;margin-bottom:10px;flex:0 0 auto}#sessions{flex:1;min-height:0;overflow:auto}ul{list-style:none;padding:0;margin:0}li{padding:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:12px;overflow:hidden}
 li:hover,li.active{background:var(--panel);color:var(--text)}
-section.chat{display:flex;flex-direction:column;min-width:0;padding:16px;gap:10px}
-#output{flex:1;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px;gap:10px;overflow:hidden}
+#output{flex:1;min-height:0;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
 .row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
 button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
-#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
+#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.23.3</span><span id="session-label"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.23.4</span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
 <pre id="output"></pre>
+<div class="composer">
 <textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
 <div class="hint">Enter 发送 · Shift+Enter 换行</div>
 <div class="row"><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
+</div>
 </section>
 </main>
 <script>
@@ -115,14 +117,15 @@ function handleChunk(chunk) {
   else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
   else if (event === 'meta' && value.session) { rememberSession(value.session); sessions(); }
   else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
-  else if (event === 'done') { setStatus('done'); }
+  else if (event === 'done') { out.textContent += '\\n'; setStatus('done'); }
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
   const activeId = session || document.querySelector('#sessions li.active')?.dataset.id || null;
   if (activeId) rememberSession(activeId);
   $('prompt').value = '';
-  out.textContent = ''; setStatus(activeId ? 'continuing ' + activeId : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
+  out.textContent += (out.textContent ? '\\n\\n' : '') + 'You:\\n' + prompt + '\\n\\n';
+  setStatus(activeId ? 'continuing ' + activeId : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
     const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId})});
