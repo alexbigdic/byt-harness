@@ -295,3 +295,6 @@ PLAN.md
   README/evals 基线同步更新。
 - [x] M13.41 XLSX 全文搜索 —— 2026-12-12：`grep --include_office` 对 .xlsx 逐工作表提取，
   不再只搜第一张表；新增 1 个测试（共 187 个）。
+- [x] M13.42 失败轨迹评测 —— 2026-12-12：新增 `debug-from-log`（194KiB 噪声日志 +
+  误导性 stale 行，定位失败并修复 2 个源码 bug），共 33 个任务；单独 1/1，
+  6 turns / 49,705 tokens / 23.1s。

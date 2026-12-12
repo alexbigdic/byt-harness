@@ -42,6 +42,9 @@ PPTX 表格/备注、跨文档对账）。
 
 较长的跨文件/多轮反馈任务：
 
+- `debug-from-log`：从约 194KiB 噪声日志中定位失败（含误导性的 stale 行），修复 `src/`
+  中两个 bug 并跑 `npm test`；6 turns / 49,705 tokens（单独 1/1）。
+
 - `debug-async-cache`：并发 in-flight 去重、TTL、失败不缓存，修复 JS 测试；6 turns，
   20,681 tokens。
 - `large-log-triage`：约 1.2MB 日志中聚合最高频错误码，写出精确答案；6 turns，

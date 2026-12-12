@@ -1,0 +1,1 @@
+{"name":"debug-from-log","private":true,"type":"module","scripts":{"test":"node --test"}}
