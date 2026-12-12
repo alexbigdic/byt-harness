@@ -169,3 +169,50 @@ test("edit_file preview reports the changed line and match count", async () => {
     await temp.cleanup();
   }
 });
+
+test("edit_file applies a batch of edits atomically", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "f.txt"), "alpha\nbeta\ngamma\n", "utf8");
+    const ctx = context(temp.root);
+    const result = await editFileTool.execute(
+      {
+        path: "f.txt",
+        edits: [
+          { old_string: "alpha", new_string: "ALPHA" },
+          { old_string: "gamma", new_string: "GAMMA" },
+        ],
+      },
+      ctx,
+    );
+    assert.match(result, /Replaced 2 occurrences/);
+    assert.equal(await readFile(join(temp.root, "f.txt"), "utf8"), "ALPHA\nbeta\nGAMMA\n");
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("edit_file batch aborts with no write when one edit fails", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "f.txt"), "alpha\nbeta\n", "utf8");
+    const ctx = context(temp.root);
+    await assert.rejects(
+      () =>
+        editFileTool.execute(
+          {
+            path: "f.txt",
+            edits: [
+              { old_string: "alpha", new_string: "ALPHA" },
+              { old_string: "MISSING", new_string: "x" },
+            ],
+          },
+          ctx,
+        ),
+      /edits\[1\].*not found/,
+    );
+    assert.equal(await readFile(join(temp.root, "f.txt"), "utf8"), "alpha\nbeta\n");
+  } finally {
+    await temp.cleanup();
+  }
+});

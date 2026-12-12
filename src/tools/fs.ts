@@ -125,35 +125,48 @@ export const writeFileTool = defineTool({
   },
 });
 
-const editSchema = z.object({
-  path: z.string().min(1).describe("File path relative to the workspace root"),
+const singleEditSchema = z.object({
   old_string: z.string().min(1).describe("Exact text to replace"),
   new_string: z.string().describe("Replacement text"),
   replace_all: z.boolean().optional().describe("Replace every occurrence (default false)"),
 });
 
+const editSchema = z
+  .object({
+    path: z.string().min(1).describe("File path relative to the workspace root"),
+    old_string: z.string().min(1).optional().describe("Exact text to replace (single-edit form)"),
+    new_string: z.string().optional().describe("Replacement text (single-edit form)"),
+    replace_all: z.boolean().optional().describe("Replace every occurrence (single-edit form)"),
+    edits: z
+      .array(singleEditSchema)
+      .min(1)
+      .optional()
+      .describe("Apply several replacements atomically in the given order (batch form)"),
+  })
+  .refine((input) => input.edits !== undefined || (input.old_string !== undefined && input.new_string !== undefined), {
+    message: "provide either edits[] or old_string + new_string",
+  });
+
 export const editFileTool = defineTool({
   name: "edit_file",
   description:
-    "Replace an exact string in a text file. Fails if the string is missing or ambiguous; " +
-    "set replace_all to replace every occurrence.",
+    "Replace exact text in a text file. Single edit: old_string + new_string (+ optional " +
+    "replace_all). Batch: edits:[{old_string,new_string,replace_all?}] applies several " +
+    "replacements atomically in order. Every old_string must be unambiguous (or set " +
+    "replace_all); a failed match aborts the whole batch with no write.",
   readOnly: false,
   parameters: editSchema,
   permissionKey: (input) => `edit_file:${input.path}`,
   async preview(input, workspace) {
     const abs = workspace.resolve(input.path);
     const current = await readTextOrEmpty(abs);
-    const occurrences = countOccurrences(current, input.old_string);
-    if (occurrences === 0) {
-      return `edit_file ${input.path}\nold_string not found in the current file.`;
+    try {
+      const { updated, count } = applyEdits(current, input);
+      const detail = input.edits ? `${input.edits.length} edit(s)` : `${count} match${count === 1 ? "" : "es"}`;
+      return `edit_file ${input.path} (${detail})\n${previewDiff(current, updated, input.path)}`;
+    } catch (error) {
+      return `edit_file ${input.path}\n${error instanceof Error ? error.message : String(error)}`;
     }
-    if (occurrences > 1 && !input.replace_all) {
-      return `edit_file ${input.path}\nold_string occurs ${occurrences} times; set replace_all to true or provide a more specific string.`;
-    }
-    const updated = input.replace_all
-      ? current.split(input.old_string).join(input.new_string)
-      : current.replace(input.old_string, input.new_string);
-    return `edit_file ${input.path} (${occurrences} match${occurrences === 1 ? "" : "es"})\n${previewDiff(current, updated, input.path)}`;
   },
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
@@ -162,24 +175,16 @@ export const editFileTool = defineTool({
     if (info.size > MAX_READ_BYTES) throw new ToolError(`File is too large: ${input.path}`);
 
     const content = await readFile(abs, "utf8");
-    const occurrences = countOccurrences(content, input.old_string);
-    if (occurrences === 0) {
-      throw new ToolError(
-        `old_string not found in ${input.path}. Read the file and match the text exactly.`,
-      );
+    let updated: string;
+    let count: number;
+    try {
+      ({ updated, count } = applyEdits(content, input));
+    } catch (error) {
+      throw new ToolError(error instanceof Error ? error.message : String(error));
     }
-    if (occurrences > 1 && !input.replace_all) {
-      throw new ToolError(
-        `old_string occurs ${occurrences} times in ${input.path}; ` +
-          "include more context or set replace_all=true.",
-      );
-    }
-    const updated = input.replace_all
-      ? content.split(input.old_string).join(input.new_string)
-      : content.replace(input.old_string, input.new_string);
     await atomicWrite(abs, updated);
     invalidateReadCache(abs);
-    return `Replaced ${occurrences} occurrence${occurrences === 1 ? "" : "s"} in ${ctx.workspace.relative(abs)}.`;
+    return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${ctx.workspace.relative(abs)}.`;
   },
 });
 
@@ -246,6 +251,54 @@ export async function atomicWrite(abs: string, content: string | Buffer): Promis
   const temp = `${abs}.tmp-${process.pid}-${randomUUID()}`;
   await writeFile(temp, content);
   await rename(temp, abs);
+}
+
+interface EditOperation {
+  old_string: string;
+  new_string?: string;
+  replace_all?: boolean;
+}
+
+interface EditInput {
+  old_string?: string;
+  new_string?: string;
+  replace_all?: boolean;
+  edits?: EditOperation[];
+}
+
+/** Apply one or more exact replacements atomically; throws before any write on failure. */
+function applyEdits(
+  content: string,
+  input: EditInput,
+): { updated: string; count: number } {
+  const operations: EditOperation[] = input.edits ?? [
+    { old_string: input.old_string!, new_string: input.new_string, replace_all: input.replace_all },
+  ];
+  let updated = content;
+  let total = 0;
+  for (const [index, op] of operations.entries()) {
+    const occurrences = countOccurrences(updated, op.old_string);
+    const label = input.edits ? `edits[${index}] (${truncateLabel(op.old_string)})` : "old_string";
+    if (occurrences === 0) {
+      throw new ToolError(`${label} not found. Read the file and match the text exactly.`);
+    }
+    if (occurrences > 1 && op.replace_all !== true) {
+      throw new ToolError(
+        `${label} occurs ${occurrences} times; include more context or set replace_all=true.`,
+      );
+    }
+    const replacement = op.new_string ?? "";
+    updated = op.replace_all === true
+      ? updated.split(op.old_string).join(replacement)
+      : updated.replace(op.old_string, replacement);
+    total += occurrences;
+  }
+  return { updated, count: total };
+}
+
+function truncateLabel(text: string): string {
+  const shown = text.replace(/\s+/g, " ").slice(0, 40);
+  return shown.length < text.length ? `${shown}…` : shown;
 }
 
 function countOccurrences(haystack: string, needle: string): number {

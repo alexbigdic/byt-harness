@@ -270,3 +270,6 @@ PLAN.md
 - [x] M13.27 富文本 PPTX —— 2026-12-12：`write_pptx` 支持 subtitle、嵌套/粗体 bullets、
   表格与演讲者备注；PPTX 读取保持文本提取。新增 `office-pptx-rich` 评测任务，
   DeepSeek V4.1 Flash 单次通过（5 turns、24,640 tokens、16.7s）。评测任务总数 32。
+- [x] M13.30 批量编辑 —— 2026-12-12：`edit_file` 新增 `edits:[{old_string,new_string,replace_all?}]`
+  批量原子编辑；全部匹配成功才写入，任一失败整批中止且不落盘；原有单处编辑参数兼容。
+  新增 2 个测试（共 175 个）。
