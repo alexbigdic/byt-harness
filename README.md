@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.43 版本一致性；33 个评测任务、187 个测试全绿**
+当前进度：**33 个评测任务全量 33/33；187 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -403,9 +403,9 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
-2026-12-12 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：32/32 通过，
-1,273,827 tokens，604.9s（seatbelt 沙箱下）。新增 `debug-from-log`：从 194KiB 噪声日志
-定位失败并修复源码（单独 1/1，6 turns，49,705 tokens，23.1s）。
+2026-12-12 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：33/33 通过，
+1,422,581 tokens，677.0s（seatbelt 沙箱下）。包含 `debug-from-log`：从 194KiB 噪声日志
+定位失败并修复源码。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。
