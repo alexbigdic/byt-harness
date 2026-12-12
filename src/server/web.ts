@@ -22,7 +22,7 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.24.0</span><span id="tokens"></span><span id="session-label"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.31.1</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
@@ -150,6 +150,20 @@ async function send() {
 $('send').onclick = send;
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
+$('export').onclick = () => {
+  if (!session) { setStatus('no session to export'); return; }
+  const url = '/api/sessions/' + encodeURIComponent(session) + '/export';
+  apiFetch(url, { headers: withAuth() }).then(async (r) => {
+    if (!r.ok) { setStatus('export failed: HTTP ' + r.status); return; }
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = session + '.md';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setStatus('exported ' + session.slice(0, 8));
+  }).catch((e) => setStatus('export failed: ' + e));
+};
 $('prompt').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
   e.preventDefault();

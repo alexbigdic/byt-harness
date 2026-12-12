@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
+import { renderSessionMarkdown } from "../export.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
 import { WEB_UI } from "./web.js";
 
@@ -86,6 +87,33 @@ async function handleRequest(
       title,
     });
     sendJson(response, 201, meta);
+    return;
+  }
+  if (method === "GET" && url.pathname.endsWith("/export") && url.pathname.startsWith("/api/sessions/")) {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const rawId = url.pathname.slice("/api/sessions/".length, -"/export".length);
+    const id = decodeURIComponent(rawId);
+    if (!id) {
+      sendJson(response, 400, { error: "missing session id" });
+      return;
+    }
+    try {
+      const loaded = await options.sessionStore.load(id);
+      const markdown = renderSessionMarkdown(loaded.meta, loaded.messages);
+      const filename = `${id}.md`;
+      response.writeHead(200, {
+        "content-type": "text/markdown; charset=utf-8",
+        "content-disposition": `attachment; filename="${filename}"`,
+        "cache-control": "no-store",
+      });
+      response.end(markdown);
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+    }
     return;
   }
   if (method === "GET" && url.pathname.startsWith("/api/sessions/")) {

@@ -264,3 +264,47 @@ test("HTTP sessions are returned newest-first", async () => {
     await sessions.cleanup();
   }
 });
+
+
+test("HTTP export endpoint returns downloadable Markdown", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new ScriptedProvider([
+      [{ type: "text_delta", text: "hi" }, { type: "finish", reason: "stop" }],
+    ]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+    const meta = await store.create({ workspace: workspace.root, model: "m", title: "Export me" });
+    await store.append(meta.id, { role: "user", content: "Hello export" });
+    await store.append(meta.id, { role: "assistant", content: "Exported!" });
+
+    const response = await fetch(`${base}/api/sessions/${meta.id}/export`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /text\/markdown/);
+    assert.match(response.headers.get("content-disposition") ?? "", /attachment/);
+    const body = await response.text();
+    assert.match(body, /# Export me/);
+    assert.match(body, /Hello export/);
+    assert.match(body, /Exported!/);
+
+    const missing = await fetch(`${base}/api/sessions/nope/export`);
+    assert.equal(missing.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
