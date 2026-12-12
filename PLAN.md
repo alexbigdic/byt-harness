@@ -281,3 +281,6 @@ PLAN.md
   `exportSessionMarkdown`；4 个测试（共 180 个）。
 - [x] M13.37 会话列表命令 —— 2026-12-12：新增 `byt sessions`，按更新时间倒序列出会话
   （id/标题/模型/相对时间），`--workspace`/`--limit`/`--json`；2 个测试（共 183 个）。
+- [x] M13.38 系统提示办公工具引导 —— 2026-12-12：在默认 system prompt 中明确
+  `read_file` 支持 .docx/.xlsx/.pptx/.pdf 与 sheet 参数，以及 write_xlsx/write_docx/
+  write_pptx 创建真实 Office 文件；新增 2 个测试（共 185 个）。

@@ -65,6 +65,9 @@ export function buildSystemPrompt(options: {
     "- Inspect before you change: use read_file, glob, and grep instead of guessing.",
     "- Prefer edit_file for small changes and write_file for new files.",
     "- Use run_command for builds, tests, and git. Keep commands focused.",
+    "- For office documents: read_file extracts text from .docx/.xlsx/.pptx/.pdf " +
+      "(pass sheet to pick an XLSX worksheet). Use write_xlsx/write_docx/write_pptx " +
+      "to create spreadsheets, documents and slides — they produce real Office files.",
     "- Do not claim to have run or changed something you did not.",
     "- When the task is done, reply with a short summary of what changed and how you verified it.",
     "- If a tool is denied or fails, adapt instead of repeating the same request.",
