@@ -22,7 +22,7 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.31.1</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.38.2</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
@@ -62,10 +62,11 @@ function setTokens() { $('tokens').textContent = tokens.in || tokens.out ? '· '
 function resetTokens() { tokens = {in:0,out:0}; setTokens(); }
 function shortTitle(t) { t = String(t || 'untitled'); return t.length > 42 ? t.slice(0, 41) + '…' : t; }
 function when(ts) { if (!ts) return ''; const d = new Date(ts); if (isNaN(d)) return ''; const diff = Date.now() - d.getTime(); if (diff < 60000) return 'now'; if (diff < 3600000) return Math.floor(diff/60000) + 'm'; if (diff < 86400000) return Math.floor(diff/3600000) + 'h'; return Math.floor(diff/86400000) + 'd'; }
+function shortId(id) { const i = id.indexOf('-'); return i === -1 ? id : id.slice(i + 1); }
 function rememberSession(id) {
   session = id;
   try { history.replaceState(null, '', '?session=' + encodeURIComponent(id)); } catch {}
-  $('session-label').textContent = id ? '· ' + id.slice(0, 8) : '· new session';
+  $('session-label').textContent = id ? '· ' + shortId(id) : '· new session';
 }
 async function health() {
   const r = await apiFetch('/api/health'); const h = await r.json();
@@ -75,7 +76,7 @@ async function sessions() {
   const r = await apiFetch('/api/sessions'); const data = await r.json();
   const list = $('sessions'); list.textContent = '';
   for (const s of data.sessions) {
-    const li = document.createElement('li'); li.textContent = shortTitle(s.title) + ' · ' + s.id.slice(0, 8) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
+    const li = document.createElement('li'); li.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
     li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
     li.onclick = () => { void openSession(s.id); };
     list.appendChild(li);
@@ -133,7 +134,7 @@ async function send() {
   $('prompt').value = '';
   out.textContent += (out.textContent ? '\\n\\n' : '') + 'You:\\n' + prompt + '\\n\\n';
   if (!activeId) resetTokens();
-  setStatus(activeId ? 'continuing ' + activeId.slice(0,8) : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
+  setStatus(activeId ? 'continuing ' + shortId(activeId) : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
     const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId})});
@@ -161,7 +162,7 @@ $('export').onclick = () => {
     a.download = session + '.md';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    setStatus('exported ' + session.slice(0, 8));
+    setStatus('exported ' + shortId(session));
   }).catch((e) => setStatus('export failed: ' + e));
 };
 $('prompt').addEventListener('keydown', (e) => {

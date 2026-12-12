@@ -43,7 +43,7 @@ export type {
   Usage,
 } from "./providers/types.js";
 export { JsonlTrace, type TraceSink } from "./trace.js";
-export { SessionStore, SessionNotFoundError, type SessionMeta } from "./session/store.js";
+export { SessionStore, SessionNotFoundError, shortId, type SessionMeta } from "./session/store.js";
 export { Workspace, WorkspaceError } from "./workspace.js";
 export { ToolRegistry } from "./tools/registry.js";
 export { createDefaultRegistry } from "./tools/index.js";

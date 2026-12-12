@@ -92,7 +92,8 @@ export async function exportSessionMarkdown(
   options: ExportOptions,
   destination: string,
 ): Promise<ExportResult> {
-  const loaded = await options.store.load(options.id);
+  const meta = await options.store.resolve(options.id);
+  const loaded = await options.store.load(meta.id);
   const markdown = renderSessionMarkdown(loaded.meta, loaded.messages, {
     includeTools: options.includeTools,
     includeSystem: options.includeSystem,

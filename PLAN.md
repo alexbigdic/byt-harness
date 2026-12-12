@@ -301,3 +301,6 @@ PLAN.md
 - [x] M13.43 版本一致性 —— 2026-12-12：`readVersion()` 抽到 `src/version.ts` 共享，
   CLI 与 MCP server 都从 package.json 读取版本，消除 MCP 硬编码 0.9.0 的陈旧值；
   内部工具与库导出亦可见。测试仍为 187 个。
+- [x] M13.44 会话短 ID 解析 —— 2026-12-12：`SessionStore.resolve()` 支持完整 ID、
+  唯一后缀/前缀/子串匹配并区分歧义（`AmbiguousSessionError`）；`shortId()` 返回去掉日期前缀的
+  可读短 ID；TUI/Web UI 显示短 ID；`--resume`/`byt export` 接受短 ID。189 个测试。

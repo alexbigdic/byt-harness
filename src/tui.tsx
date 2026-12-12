@@ -454,7 +454,7 @@ function TuiApp({
       ? "Ctrl+C cancel"
       : "Enter send · Ctrl+J newline · PgUp/PgDn scroll · /help";
   const statusText = clip(
-    `${status} · session ${sessionId?.slice(0, 8) ?? "ephemeral"} · ${usageText} · ${hint}`,
+    `${status} · session ${sessionId ? sessionId.slice(sessionId.indexOf('-') + 1) : "ephemeral"} · ${usageText} · ${hint}`,
     columns - 2,
   );
 

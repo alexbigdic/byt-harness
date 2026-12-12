@@ -124,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       if (parsed.resume !== undefined || parsed.continueSession) {
         const meta = parsed.resume !== undefined
-          ? await sessionStore.loadMeta(parsed.resume)
+          ? await sessionStore.resolve(parsed.resume, workspace.root)
           : await sessionStore.latest(workspace.root);
         if (!meta) {
           process.stderr.write("byt: no session found for this workspace.\n");

@@ -32,6 +32,13 @@ export class SessionNotFoundError extends Error {
   }
 }
 
+export class AmbiguousSessionError extends Error {
+  constructor(prefix: string, matches: string[]) {
+    super(`ambiguous session prefix "${prefix}": ${matches.join(", ")}`);
+    this.name = "AmbiguousSessionError";
+  }
+}
+
 export function defaultSessionsDir(
   env: NodeJS.ProcessEnv = process.env,
   home = homedir(),
@@ -127,6 +134,35 @@ export class SessionStore {
     return parsed as SessionMeta;
   }
 
+  /**
+   * Resolve a full session id or a unique prefix (e.g. the 8-char ID shown in
+   * the TUI/Web UI) to its full metadata. Throws when zero or multiple
+   * sessions match.
+   */
+  async resolve(prefix: string, workspace?: string): Promise<SessionMeta> {
+    const value = prefix.trim();
+    if (!value) throw new SessionNotFoundError(prefix);
+    const sessions = (await this.list())
+      .filter((meta) => workspace === undefined || meta.workspace === workspace)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    // Try tiers in order of specificity; the first tier with any match wins.
+    const tiers = [
+      (meta: SessionMeta) => meta.id === value,
+      (meta: SessionMeta) => meta.id.endsWith(value),
+      (meta: SessionMeta) => meta.id.startsWith(value),
+      (meta: SessionMeta) => meta.id.includes(value),
+    ];
+    for (const matches of tiers) {
+      const found = sessions.filter(matches);
+      if (found.length === 1) return found[0]!;
+      if (found.length > 1) {
+        throw new AmbiguousSessionError(value, found.map((meta) => meta.id));
+      }
+    }
+    throw new SessionNotFoundError(prefix);
+  }
+
   async latest(workspace?: string): Promise<SessionMeta | undefined> {
     const sessions = await this.list();
     const filtered = workspace
@@ -172,6 +208,12 @@ export class SessionStore {
     await writeFile(temp, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
     await rename(temp, path);
   }
+}
+
+/** Short, human-friendly session ID: everything after the date prefix. */
+export function shortId(id: string): string {
+  const dash = id.indexOf("-");
+  return dash === -1 ? id : id.slice(dash + 1);
 }
 
 function newSessionId(): string {

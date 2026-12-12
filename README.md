@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 187 个测试
+pnpm test        # 189 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -351,7 +351,7 @@ byt skills reject <name>
 
 ```bash
 pnpm byt --continue "继续刚才的任务"        # 恢复当前工作区最近会话
-pnpm byt --resume <id> "继续"               # 恢复指定会话
+pnpm byt --resume <id> "继续"               # 恢复指定会话（支持唯一前缀/短 ID）
 pnpm byt --no-session "一次性任务"          # 不落盘
 pnpm byt --context-window 32000 "..."       # 调整上下文预算（默认 128000）
 pnpm byt --max-total-tokens 200000 "..."    # 限制单次运行累计 token（按 provider usage 计算）

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SessionNotFoundError, SessionStore } from "./store.js";
+import { AmbiguousSessionError, SessionNotFoundError, SessionStore, shortId } from "./store.js";
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "byt-session-"));
@@ -67,6 +67,38 @@ test("rejects path-like session ids", async () => {
     const store = new SessionStore(root);
     await assert.rejects(() => store.loadMeta("../escape"), /invalid session id/);
     await assert.rejects(() => store.loadMeta("missing"), SessionNotFoundError);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test("resolves a full id and a unique prefix", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const a = await store.create({ workspace: "/tmp/a", model: "m", title: "a" });
+    await store.create({ workspace: "/tmp/b", model: "m", title: "b" });
+    assert.equal((await store.resolve(a.id)).id, a.id);
+    assert.equal((await store.resolve(a.id)).id, a.id);
+    assert.equal((await store.resolve(shortId(a.id))).id, a.id);
+    await assert.rejects(() => store.resolve("nope"), SessionNotFoundError);
+    await assert.rejects(() => store.resolve(shortId(a.id), "/tmp/b"), SessionNotFoundError);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects an ambiguous session prefix", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const a = await store.create({ workspace: "/w", model: "m", title: "a" });
+    const b = await store.create({ workspace: "/w", model: "m", title: "b" });
+    assert.notEqual(a.id, b.id);
+    // A 2-char time prefix may collide; find a genuinely shared fragment.
+    const shared = a.id.slice(9, 11);
+    await assert.rejects(() => store.resolve(shared), AmbiguousSessionError);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
