@@ -15,6 +15,7 @@ Usage:
   byt learn [-C <dir>] [--dry-run] [--min-runs <n>]
   byt doctor [-C|--workspace <dir>]
   byt init [--base-url <url>] [--model <name>] [--api-key <key>] [--force]
+  byt export [options] <id> | --latest
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)

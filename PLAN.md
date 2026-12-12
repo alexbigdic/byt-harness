@@ -275,3 +275,7 @@ PLAN.md
   新增 2 个测试（共 175 个）。
 - [x] M13.31 公式缓存字符串修复 —— 2026-12-12：公式单元格的字符串缓存结果现在带
   `t="str"`，避免 Excel 显示 `#VALUE!`；数字缓存保持默认类型。新增 1 个回归测试（共 176 个）。
+- [x] M13.36 会话 Markdown 导出 —— 2026-12-12：新增 `byt export <id> | --latest`，
+  导出完整会话为 Markdown（元信息、用户/助手消息、可选工具记录与 system prompt），
+  `--output`/`--force`/`--no-tools`/`--system`/`--json`；库导出 `renderSessionMarkdown`/
+  `exportSessionMarkdown`；4 个测试（共 180 个）。

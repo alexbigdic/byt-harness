@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 176 个测试
+pnpm test        # 180 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -159,6 +159,20 @@ pnpm byt mcp-serve --read-only --workspace .
 ```
 
 MCP server 使用与 CLI 相同的权限门；默认不提供认证，不要暴露到不可信进程。
+
+## 导出会话记录
+
+把某次会话导出为 Markdown，方便保存/分享/复盘：
+
+```bash
+byt export --latest                        # 最近一次会话 → <id>.md
+byt export <session-id> --output recap.md  # 指定会话与输出文件
+byt export <id> --no-tools --system        # 省略工具记录、包含 system prompt
+byt export <id> --force --json             # 覆盖已存在文件，输出 JSON
+```
+
+导出的内容包含会话元信息、你的消息、byt 的回复，以及（默认）工具调用与结果；
+工具结果和参数放在代码块中，不会破坏 Markdown 结构。
 
 ## 使用
 
