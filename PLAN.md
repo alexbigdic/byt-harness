@@ -279,3 +279,5 @@ PLAN.md
   导出完整会话为 Markdown（元信息、用户/助手消息、可选工具记录与 system prompt），
   `--output`/`--force`/`--no-tools`/`--system`/`--json`；库导出 `renderSessionMarkdown`/
   `exportSessionMarkdown`；4 个测试（共 180 个）。
+- [x] M13.37 会话列表命令 —— 2026-12-12：新增 `byt sessions`，按更新时间倒序列出会话
+  （id/标题/模型/相对时间），`--workspace`/`--limit`/`--json`；2 个测试（共 183 个）。

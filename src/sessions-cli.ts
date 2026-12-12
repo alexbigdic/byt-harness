@@ -1,0 +1,91 @@
+import { resolve } from "node:path";
+import { SessionStore } from "./session/store.js";
+
+const SESSIONS_HELP = `byt sessions — list recent sessions
+
+Usage:
+  byt sessions [options]
+
+Options:
+  -C, --workspace <dir>  Only show sessions for this workspace
+      --limit <n>        Maximum sessions to show (default 20)
+      --json             Emit a JSON array
+  -h, --help             Show this help
+`;
+
+interface SessionsArgs {
+  workspace?: string;
+  limit: number;
+  json: boolean;
+}
+
+function parse(argv: string[]): SessionsArgs | { help: true } | { error: string } {
+  const args: SessionsArgs = { limit: 20, json: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i]!;
+    if (flag === "-h" || flag === "--help") return { help: true };
+    if (flag === "--json") { args.json = true; continue; }
+    if (flag === "--limit") {
+      const value = argv[++i];
+      if (!value || !/^\d+$/.test(value) || Number(value) < 1) {
+        return { error: "--limit must be a positive integer" };
+      }
+      args.limit = Number(value);
+      continue;
+    }
+    if (flag === "-C" || flag === "--workspace") {
+      const value = argv[++i];
+      if (!value) return { error: `${flag} requires a directory` };
+      args.workspace = resolve(value);
+      continue;
+    }
+    return { error: `unknown option: ${flag}` };
+  }
+  return args;
+}
+
+function age(iso: string): string {
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 60_000) return "just now";
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`;
+  return `${Math.floor(ms / 86_400_000)}d ago`;
+}
+
+function title(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
+}
+
+export async function sessionsMain(argv: string[]): Promise<number> {
+  const parsed = parse(argv);
+  if ("help" in parsed) {
+    process.stdout.write(SESSIONS_HELP);
+    return 0;
+  }
+  if ("error" in parsed) {
+    process.stderr.write(`byt sessions: ${parsed.error}\nTry 'byt sessions --help'.\n`);
+    return 2;
+  }
+  const store = new SessionStore();
+  let sessions = await store.list();
+  if (parsed.workspace) {
+    const target = resolve(parsed.workspace);
+    sessions = sessions.filter((s) => resolve(s.workspace) === target);
+  }
+  sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  if (parsed.json) {
+    process.stdout.write(`${JSON.stringify(sessions.slice(0, parsed.limit), null, 2)}\n`);
+    return 0;
+  }
+  if (sessions.length === 0) {
+    process.stdout.write("No sessions found.\n");
+    return 0;
+  }
+  process.stdout.write(`Sessions (${sessions.length}):\n`);
+  for (const s of sessions.slice(0, parsed.limit)) {
+    process.stdout.write(`${s.id}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
+  }
+  return 0;
+}

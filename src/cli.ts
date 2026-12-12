@@ -10,6 +10,7 @@ import { HELP, parseArgs } from "./args.js";
 import { doctorMain } from "./doctor.js";
 import { initMain } from "./init.js";
 import { exportMain } from "./export-cli.js";
+import { sessionsMain } from "./sessions-cli.js";
 import { evalMain } from "./eval/cli.js";
 import {
   ConfigError,
@@ -47,6 +48,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   if (argv[0] === "init") return initMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
+  if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
   const parsed = parseArgs(argv);
   if (parsed.kind === "error") {
     process.stderr.write(`byt: ${parsed.message}\nTry 'byt --help'.\n`);
