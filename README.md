@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**M13.39 多表 XLSX 读取可见性；32 任务全量回归 32/32**
+当前进度：**M13.43 版本一致性；33 个评测任务、187 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
