@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
@@ -38,6 +37,7 @@ import { mcpServeMain } from "./mcp/cli.js";
 import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
+import { readVersion } from "./version.js";
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "eval") return evalMain(argv.slice(1));
@@ -539,16 +539,6 @@ function indent(text: string): string {
 function firstLine(text: string): string {
   const line = text.split("\n")[0] ?? text;
   return truncate(line, 300);
-}
-
-function readVersion(): string {
-  try {
-    const raw = readFileSync(new URL("../package.json", import.meta.url), "utf8");
-    const pkg = JSON.parse(raw) as { version?: unknown };
-    return typeof pkg.version === "string" ? pkg.version : "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
 }
 
 function messageOf(error: unknown): string {

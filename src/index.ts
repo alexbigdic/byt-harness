@@ -77,6 +77,7 @@ export {
 export { loadToolPlugin, registerToolPlugins, type ToolPluginApi } from "./tools/plugin.js";
 export { defineTool, ToolError, type Tool, type ToolContext, type TodoItem } from "./tools/types.js";
 export { replayTrace } from "./session/replay.js";
+export { readVersion } from "./version.js";
 export {
   McpClient,
   McpError,

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { PermissionGate, type PermissionMode } from "../permissions.js";
 import { createDefaultRegistry } from "../tools/index.js";
 import { Workspace } from "../workspace.js";
+import { readVersion } from "../version.js";
 import { runMcpServer } from "./server.js";
 
 const MCP_HELP = `Usage: byt mcp-serve [options]
@@ -68,6 +69,7 @@ export async function mcpServeMain(argv: string[]): Promise<number> {
     registry: createDefaultRegistry(),
     workspace: ws,
     gate: new PermissionGate({ mode, allowPatterns: allow }),
+    version: readVersion(),
   });
   return 0;
 }

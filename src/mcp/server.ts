@@ -5,6 +5,7 @@ import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import { Workspace } from "../workspace.js";
 import { MCP_PROTOCOL_VERSION } from "./client.js";
+import { readVersion } from "../version.js";
 
 export interface McpServerOptions {
   registry: ToolRegistry;
@@ -47,7 +48,7 @@ export class McpServer {
     this.workspace = options.workspace;
     this.gate = options.gate;
     this.name = options.name ?? "byt-harness";
-    this.version = options.version ?? "0.9.0";
+    this.version = options.version ?? readVersion();
   }
 
   async handle(raw: unknown): Promise<JsonRpcResult | null> {
