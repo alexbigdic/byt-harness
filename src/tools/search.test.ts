@@ -109,3 +109,30 @@ test("grep with include_office searches inside a docx", async () => {
     await temp.cleanup();
   }
 });
+
+test("grep with include_office searches every XLSX worksheet", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const { buildXlsx } = await import("../office/xlsx-write.js");
+    const { writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    await writeFile(
+      join(temp.root, "book.xlsx"),
+      buildXlsx({
+        sheets: [
+          { sheet: "First", rows: [["Alpha"]] },
+          { sheet: "Second", rows: [["HiddenNeedle"]] },
+        ],
+      }),
+    );
+    const ctx = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    const found = await grepTool.execute({ pattern: "HiddenNeedle", include_office: true }, ctx);
+    assert.match(found, /HiddenNeedle/);
+  } finally {
+    await temp.cleanup();
+  }
+});

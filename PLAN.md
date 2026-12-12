@@ -293,3 +293,5 @@ PLAN.md
 - [x] M13.40 全量回归 —— 2026-12-12：系统提示办公引导、read_file 多表可见性、
   grep include_office/大文件提示上线后，全量 32/32 单轮 1,273,827 tokens / 604.9s；
   README/evals 基线同步更新。
+- [x] M13.41 XLSX 全文搜索 —— 2026-12-12：`grep --include_office` 对 .xlsx 逐工作表提取，
+  不再只搜第一张表；新增 1 个测试（共 187 个）。

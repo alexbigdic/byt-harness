@@ -1,7 +1,7 @@
 import { glob, readFile, readdir, stat } from "node:fs/promises";
 import { basename, join, sep } from "node:path";
 import { z } from "zod";
-import { extractOfficeText, extractPdfText, isOfficePath } from "../office/index.js";
+import { extractOfficeText, extractPdfText, isOfficePath, listXlsxSheets } from "../office/index.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -113,7 +113,17 @@ export const grepTool = defineTool({
       if (searchableOffice) {
         try {
           const bytes = await readFile(file);
-          content = pdf ? await extractPdfText(file) : extractOfficeText(file, bytes);
+          if (file.toLowerCase().endsWith(".xlsx")) {
+            // Include every worksheet so matches on non-first sheets are not missed.
+            const names = listXlsxSheets(bytes);
+            content = names
+              .map((name, index) =>
+                `[sheet ${index + 1}: ${name}]\n${extractOfficeText(file, bytes, { sheet: name })}`,
+              )
+              .join("\n");
+          } else {
+            content = pdf ? await extractPdfText(file) : extractOfficeText(file, bytes);
+          }
         } catch {
           content = null;
         }
