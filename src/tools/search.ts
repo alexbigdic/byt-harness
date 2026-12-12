@@ -88,13 +88,18 @@ export const grepTool = defineTool({
     const matches: string[] = [];
     let scanned = 0;
     let matchedFiles = 0;
+    const skipped: string[] = [];
 
     const searchFile = async (file: string): Promise<void> => {
       throwIfAborted(ctx.signal);
       const rel = ctx.workspace.relative(file).split(sep).join("/");
       if (nameFilter && !nameFilter.test(rel) && !nameFilter.test(basename(rel))) return;
       const fileInfo = await stat(file);
-      if (!fileInfo.isFile() || fileInfo.size > MAX_FILE_BYTES) return;
+      if (!fileInfo.isFile()) return;
+      if (fileInfo.size > MAX_FILE_BYTES) {
+        skipped.push(`${rel} (${Math.round(fileInfo.size / 1024 / 1024)} MiB > ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MiB)`);
+        return;
+      }
       scanned += 1;
       const content = await readFile(file, "utf8").catch(() => null);
       if (content === null || content.includes("\0")) return;
@@ -121,12 +126,19 @@ export const grepTool = defineTool({
       throw new ToolError(`Not a file or directory: ${input.path ?? "."}`);
     }
 
-    if (matches.length === 0) return `No matches for /${input.pattern}/.`;
+    const skipNote =
+      skipped.length > 0
+        ? `\n[skipped ${skipped.length} file(s) over ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MiB: ${skipped.slice(0, 5).join(", ")}${skipped.length > 5 ? ", …" : ""}]`
+        : "";
+    if (matches.length === 0) {
+      return `No matches for /${input.pattern}/.${skipNote ? `\n${skipNote.trim()}` : ""}`;
+    }
     const suffix = matches.length >= limit ? `\n[truncated at ${limit} matches]` : "";
     return capOutput(
       `# ${matches.length} match${matches.length === 1 ? "" : "es"} in ${matchedFiles} file(s), ${scanned} scanned\n` +
         matches.join("\n") +
-        suffix,
+        suffix +
+        skipNote,
     );
   },
 });

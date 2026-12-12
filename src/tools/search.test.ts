@@ -77,3 +77,19 @@ test("grep reports no matches and rejects invalid regexes", async () => {
     await temp.cleanup();
   }
 });
+
+test("grep reports files it skipped for being too large", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    // MAX_FILE_BYTES is 1 MiB; write a 1 MiB+1 file with the pattern at the start.
+    const big = Buffer.alloc(1024 * 1024 + 1, 0x20);
+    big.write("needle\n", 0);
+    await writeFile(join(temp.root, "big.log"), big);
+    const ctx = context(temp.root);
+    const output = await grepTool.execute({ pattern: "needle" }, ctx);
+    assert.match(output, /skipped 1 file\(s\) over 1 MiB/);
+    assert.match(output, /big\.log/);
+  } finally {
+    await temp.cleanup();
+  }
+});
