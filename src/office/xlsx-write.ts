@@ -136,13 +136,17 @@ function renderRows(rows: XlsxCell[][]): string {
           if (typeof value === "object") {
             const formula = value.formula.replace(/^=/, "");
             if (!formula) throw new Error(`Empty formula at ${ref}`);
+            const isStringResult = typeof value.value === "string";
             const cached =
               value.value === undefined
                 ? ""
                 : typeof value.value === "number"
                   ? `<v>${value.value}</v>`
                   : `<v>${xmlEscape(value.value)}</v>`;
-            return `<c r="${ref}"><f>${xmlEscape(formula)}</f>${cached}</c>`;
+            // A cached string result for a formula requires t="str"; otherwise
+            // spreadsheets interpret the value as a malformed number (#VALUE!).
+            const typeAttr = isStringResult ? ' t="str"' : "";
+            return `<c r="${ref}"${typeAttr}><f>${xmlEscape(formula)}</f>${cached}</c>`;
           }
           if (typeof value === "number") {
             if (!Number.isFinite(value)) throw new Error(`Invalid number at ${ref}`);

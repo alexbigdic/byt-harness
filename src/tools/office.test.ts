@@ -175,3 +175,17 @@ test("buildXlsx writes explicit formula cells without treating strings as formul
 test("buildXlsx rejects an empty formula", () => {
   assert.throws(() => buildXlsx({ sheet: "S", rows: [[{ formula: "=" }]] }), /Empty formula/);
 });
+
+test("formula cells with string cached values carry t=str", () => {
+  const data = buildXlsx({
+    sheet: "S",
+    rows: [
+      [{ formula: "CONCATENATE(\"a\",\"b\")", value: "ab" }],
+      [{ formula: "1+1", value: 2 }],
+    ],
+  });
+  const sheet = readZipEntries(data).get("xl/worksheets/sheet1.xml")!.toString("utf8");
+  assert.match(sheet, /<c r="A1" t="str"><f>CONCATENATE/);
+  assert.match(sheet, /<c r="A2"><f>1\+1<\/f><v>2<\/v><\/c>/);
+  assert.doesNotMatch(sheet, /<c r="A1"><f>/);
+});
