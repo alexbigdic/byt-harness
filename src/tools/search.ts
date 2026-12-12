@@ -1,6 +1,7 @@
 import { glob, readFile, readdir, stat } from "node:fs/promises";
 import { basename, join, sep } from "node:path";
 import { z } from "zod";
+import { extractOfficeText, extractPdfText, isOfficePath } from "../office/index.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -66,12 +67,17 @@ const grepSchema = z.object({
   glob: z.string().optional().describe('Only search files matching this glob, e.g. "*.ts"'),
   ignore_case: z.boolean().optional().describe("Case-insensitive search"),
   max_results: z.number().int().min(1).max(500).optional().describe("Maximum matches (default 100)"),
+  include_office: z
+    .boolean()
+    .optional()
+    .describe("Also search inside .docx/.xlsx/.pptx/.pdf by extracting their text (slower)"),
 });
 
 export const grepTool = defineTool({
   name: "grep",
   description:
-    "Search file contents with a regular expression. Skips binaries, node_modules, .git, and build output.",
+    "Search file contents with a regular expression. Skips binaries, node_modules, .git, and build output. " +
+    "Set include_office to search inside Office documents and PDFs by extracting their text.",
   readOnly: true,
   parameters: grepSchema,
   async execute(input, ctx) {
@@ -96,13 +102,27 @@ export const grepTool = defineTool({
       if (nameFilter && !nameFilter.test(rel) && !nameFilter.test(basename(rel))) return;
       const fileInfo = await stat(file);
       if (!fileInfo.isFile()) return;
-      if (fileInfo.size > MAX_FILE_BYTES) {
+      const office = isOfficePath(file);
+      const pdf = file.toLowerCase().endsWith(".pdf");
+      const searchableOffice = input.include_office === true && (office || pdf);
+      if (fileInfo.size > MAX_FILE_BYTES && !searchableOffice) {
         skipped.push(`${rel} (${Math.round(fileInfo.size / 1024 / 1024)} MiB > ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MiB)`);
         return;
       }
+      let content: string | null = null;
+      if (searchableOffice) {
+        try {
+          const bytes = await readFile(file);
+          content = pdf ? await extractPdfText(file) : extractOfficeText(file, bytes);
+        } catch {
+          content = null;
+        }
+      } else {
+        content = await readFile(file, "utf8").catch(() => null);
+        if (content !== null && content.includes("\0")) content = null;
+      }
+      if (content === null) return;
       scanned += 1;
-      const content = await readFile(file, "utf8").catch(() => null);
-      if (content === null || content.includes("\0")) return;
       const lines = content.split("\n");
       let fileMatched = false;
       for (let index = 0; index < lines.length; index += 1) {

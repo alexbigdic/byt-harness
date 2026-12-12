@@ -93,3 +93,19 @@ test("grep reports files it skipped for being too large", async () => {
     await temp.cleanup();
   }
 });
+
+test("grep with include_office searches inside a docx", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const { buildDocx } = await import("../office/docx-write.js");
+    await writeFile(join(temp.root, "report.docx"), buildDocx("Confidential budget 42"));
+    const ctx = context(temp.root);
+    const plain = await grepTool.execute({ pattern: "Confidential" }, ctx);
+    assert.match(plain, /No matches/);
+    const found = await grepTool.execute({ pattern: "Confidential", include_office: true }, ctx);
+    assert.match(found, /report\.docx:1:/);
+    assert.match(found, /Confidential budget 42/);
+  } finally {
+    await temp.cleanup();
+  }
+});
