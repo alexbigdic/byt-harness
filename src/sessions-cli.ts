@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { SessionStore } from "./session/store.js";
+import { SessionStore, shortId } from "./session/store.js";
 
 const SESSIONS_HELP = `byt sessions — list recent sessions
 
@@ -85,7 +85,7 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   }
   process.stdout.write(`Sessions (${sessions.length}):\n`);
   for (const s of sessions.slice(0, parsed.limit)) {
-    process.stdout.write(`${s.id}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
+    process.stdout.write(`${shortId(s.id)}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
   }
   return 0;
 }

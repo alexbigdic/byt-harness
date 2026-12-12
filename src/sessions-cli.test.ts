@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SessionStore } from "./session/store.js";
+import { SessionStore, shortId } from "./session/store.js";
 import { createTempWorkspace } from "./test-helpers.js";
 
 test("byt sessions lists sessions newest-first with a limit", async () => {
@@ -21,7 +21,7 @@ test("byt sessions lists sessions newest-first with a limit", async () => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Newer session/);
     assert.doesNotMatch(result.stdout, /Older session/);
-    assert.ok(result.stdout.includes(newer.id));
+    assert.ok(result.stdout.includes(shortId(newer.id)));
 
     const json = spawnSync(
       process.execPath,
