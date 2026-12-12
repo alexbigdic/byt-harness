@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildPptx } from "../office/pptx-write.js";
+import { extractPptxText } from "../office/pptx.js";
 import { readZipEntries } from "../office/zip.js";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
@@ -59,4 +60,46 @@ test("write_pptx rejects non-pptx paths", async () => {
   } finally {
     await temp.cleanup();
   }
+});
+
+test("builds a rich PPTX with subtitle, nested bullets, table and notes", async () => {
+  const data = await buildPptx({
+    slides: [
+      {
+        title: "Rich Deck",
+        subtitle: "Q4 report",
+        bullets: [
+          "Top level",
+          { text: "Nested", level: 1 },
+          { text: "Important", bold: true },
+        ],
+        table: { rows: [["Region", "Sales"], ["North", "42"]], header: true },
+        notes: "Remember to mention hiring",
+      },
+    ],
+  });
+  const entries = readZipEntries(data);
+  const slide = entries.get("ppt/slides/slide1.xml")?.toString("utf8") ?? "";
+  assert.match(slide, /Rich Deck/);
+  assert.match(slide, /Q4 report/);
+  assert.match(slide, /Top level/);
+  assert.match(slide, /Nested/);
+  assert.match(slide, /Important/);
+  assert.match(slide, /Region/);
+  assert.match(slide, /Sales/);
+  // Speaker notes live in a separate part.
+  const noteParts = [...entries.keys()].filter((name) => /notesSlide\d+\.xml$/.test(name));
+  assert.ok(noteParts.length >= 1, "expected a speaker notes part");
+  const notesXml = entries.get(noteParts[0]!)!.toString("utf8");
+  assert.match(notesXml, /Remember to mention hiring/);
+  // Read tool still extracts the visible slide text.
+  assert.match(extractPptxText(data), /Rich Deck/);
+  assert.match(extractPptxText(data), /North/);
+});
+
+test("write_pptx rejects oversized tables", async () => {
+  await assert.rejects(
+    () => buildPptx({ slides: [{ title: "x", table: { rows: [] } }] }),
+    /row count/,
+  );
 });

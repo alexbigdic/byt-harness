@@ -267,3 +267,6 @@ PLAN.md
   （共 170 个）。
 - [x] M13.26 DOCX 表格读取 —— 2026-12-11：`extractDocxText` 保留表格结构，单元格以
   `\t` 分隔、行以换行分隔；普通段落行为不变。新增 1 个测试（共 171 个）。
+- [x] M13.27 富文本 PPTX —— 2026-12-12：`write_pptx` 支持 subtitle、嵌套/粗体 bullets、
+  表格与演讲者备注；PPTX 读取保持文本提取。新增 `office-pptx-rich` 评测任务，
+  DeepSeek V4.1 Flash 单次通过（5 turns、24,640 tokens、16.7s）。评测任务总数 32。

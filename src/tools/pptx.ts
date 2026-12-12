@@ -13,7 +13,28 @@ const schema = z.object({
     .array(
       z.object({
         title: z.string().min(1).describe("Slide title"),
-        bullets: z.array(z.string()).optional().describe("Optional body bullets"),
+        subtitle: z.string().optional().describe("Optional subtitle beneath the title"),
+        bullets: z
+          .array(
+            z.union([
+              z.string(),
+              z.object({
+                text: z.string().describe("Bullet text"),
+                level: z.number().int().min(0).max(4).optional().describe("Nesting depth, 0-based"),
+                bold: z.boolean().optional().describe("Render in bold"),
+              }),
+            ]),
+          )
+          .optional()
+          .describe("Body bullets as strings or {text, level?, bold?} objects"),
+        table: z
+          .object({
+            rows: z.array(z.array(z.string())).min(1).describe("Table rows in order"),
+            header: z.boolean().optional().describe("Shade and bold the first row"),
+          })
+          .optional()
+          .describe("Optional table rendered beneath the bullets"),
+        notes: z.string().optional().describe("Speaker notes (not visible on the slide)"),
       }),
     )
     .min(1)
@@ -23,9 +44,10 @@ const schema = z.object({
 export const writePptxTool = defineTool({
   name: "write_pptx",
   description:
-    "Create a simple wide-screen PowerPoint presentation. Each slide has a title and " +
-    "optional bullet points; text is written literally (not as formulas). Parent " +
-    "directories are created and the write is atomic.",
+    "Create a wide-screen PowerPoint presentation. Each slide supports a title, optional " +
+    "subtitle, bullets (plain strings or {text, level?, bold?} for nesting), an optional " +
+    "table ({rows, header?}), and speaker notes. Parent directories are created and the " +
+    "write is atomic.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_pptx:${input.path}`,
