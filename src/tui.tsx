@@ -279,17 +279,13 @@ function TuiApp({
           addEntry("info", "usage: /resume <session-id-prefix>");
           return;
         }
-        const sessions = await sessionStore.list();
-        const matches = sessions.filter((meta) => meta.id === query || meta.id.startsWith(query));
-        if (matches.length === 0) {
-          addEntry("error", `session not found: ${query}`);
+        let target;
+        try {
+          target = await sessionStore.resolve(query);
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : `session not found: ${query}`);
           return;
         }
-        if (matches.length > 1) {
-          addEntry("error", `ambiguous session: ${query} (${matches.length} matches)`);
-          return;
-        }
-        const target = matches[0]!;
         const loaded = await sessionStore.load(target.id);
         sessionRef.current = target.id;
         setSessionId(target.id);
