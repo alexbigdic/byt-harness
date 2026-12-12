@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { extractOfficeText, extractPdfText, isOfficePath } from "../office/index.js";
+import { extractOfficeText, extractPdfText, isOfficePath, listXlsxSheets } from "../office/index.js";
 import {
   getCachedRead,
   invalidateReadCache,
@@ -69,15 +69,33 @@ export const readFileTool = defineTool({
     };
 
     if (office) {
+      const bytes = await readFile(abs);
+      let suffix = "extracted text";
+      if (abs.toLowerCase().endsWith(".xlsx")) {
+        try {
+          const sheets = listXlsxSheets(bytes);
+          if (sheets.length > 1) {
+            const selected =
+              typeof input.sheet === "number"
+                ? sheets[input.sheet - 1] ?? String(input.sheet)
+                : input.sheet ?? sheets[0] ?? "";
+            suffix = `sheet "${selected}" of ${sheets.length}: ${sheets.join(", ")}`;
+          } else if (sheets.length === 1) {
+            suffix = `sheet "${sheets[0]}"`;
+          }
+        } catch {
+          // Sheet discovery is best-effort; extraction below still reports real errors.
+        }
+      }
       let text: string;
       try {
-        text = extractOfficeText(abs, await readFile(abs), { sheet: input.sheet });
+        text = extractOfficeText(abs, bytes, { sheet: input.sheet });
       } catch (error) {
         throw new ToolError(
           `Cannot extract text from ${input.path}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      return remember(text, "extracted text");
+      return remember(text, suffix);
     }
 
     if (pdf) {

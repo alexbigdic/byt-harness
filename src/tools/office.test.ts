@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readZipEntries } from "../office/zip.js";
-import { extractXlsxText } from "../office/xlsx.js";
+import { extractXlsxText, listXlsxSheets } from "../office/xlsx.js";
 import { buildXlsx } from "../office/xlsx-write.js";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
@@ -188,4 +188,16 @@ test("formula cells with string cached values carry t=str", () => {
   assert.match(sheet, /<c r="A1" t="str"><f>CONCATENATE/);
   assert.match(sheet, /<c r="A2"><f>1\+1<\/f><v>2<\/v><\/c>/);
   assert.doesNotMatch(sheet, /<c r="A1"><f>/);
+});
+
+test("read_file surfaces the available worksheet names for multi-sheet workbooks", () => {
+  const data = buildXlsx({
+    sheets: [
+      { sheet: "Summary", rows: [["Total", 3]] },
+      { sheet: "Details", rows: [["Item", "Qty"], ["A", 3]] },
+    ],
+  });
+  const text = extractXlsxText(data, { sheet: "Summary" });
+  assert.equal(text, "Total\t3");
+  assert.deepEqual(listXlsxSheets(data), ["Summary", "Details"]);
 });

@@ -284,3 +284,5 @@ PLAN.md
 - [x] M13.38 系统提示办公工具引导 —— 2026-12-12：在默认 system prompt 中明确
   `read_file` 支持 .docx/.xlsx/.pptx/.pdf 与 sheet 参数，以及 write_xlsx/write_docx/
   write_pptx 创建真实 Office 文件；新增 2 个测试（共 185 个）。
+- [x] M13.39 多表 XLSX 读取可见性 —— 2026-12-12：`read_file` 读取多工作表 xlsx 时，
+  头部列出全部工作表名与当前选中项，模型可据此决定读取哪个 sheet；新增 2 个测试（共 187 个）。

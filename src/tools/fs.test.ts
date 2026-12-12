@@ -216,3 +216,23 @@ test("edit_file batch aborts with no write when one edit fails", async () => {
     await temp.cleanup();
   }
 });
+
+test("read_file surfaces sheet names in the header for multi-sheet xlsx", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const { buildXlsx } = await import("../office/xlsx-write.js");
+    const data = buildXlsx({
+      sheets: [
+        { sheet: "Summary", rows: [["Total", 3]] },
+        { sheet: "Details", rows: [["Item", "Qty"], ["A", 3]] },
+      ],
+    });
+    await writeFile(join(temp.root, "book.xlsx"), data);
+    const out = await readFileTool.execute({ path: "book.xlsx" }, context(temp.root));
+    assert.match(out, /book\.xlsx/);
+    assert.match(out, /sheet "Summary" of 2: Summary, Details/);
+    assert.match(out, /Total\t3/);
+  } finally {
+    await temp.cleanup();
+  }
+});
