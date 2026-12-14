@@ -13,7 +13,7 @@ Usage:
   byt mcp-serve [options]
   byt skills <list|drafts|diff|approve|reject> [-C <dir>] [--json]
   byt learn [-C <dir>] [--dry-run] [--min-runs <n>]
-  byt doctor [-C|--workspace <dir>]
+  byt doctor [-C|--workspace <dir>] [--json]
   byt init [--base-url <url>] [--model <name>] [--api-key <key>] [--force]
   byt export [options] <id> | --latest
   byt sessions [options]            List recent sessions

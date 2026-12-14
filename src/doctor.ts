@@ -135,11 +135,16 @@ export function formatDoctorReport(report: DoctorReport): string {
 
 export async function doctorMain(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
   let cwd: string | undefined;
+  let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
-      process.stdout.write("Usage: byt doctor [-C|--workspace <dir>]\n");
+      process.stdout.write("Usage: byt doctor [-C|--workspace <dir>] [--json]\n");
       return 0;
+    }
+    if (arg === "--json") {
+      json = true;
+      continue;
     }
     if (arg === "-C" || arg === "--workspace") {
       const value = argv[i + 1];
@@ -155,7 +160,9 @@ export async function doctorMain(argv: string[], env: NodeJS.ProcessEnv = proces
     return 2;
   }
   const report = await collectDoctorReport({ cwd, env });
-  process.stdout.write(formatDoctorReport(report));
+  process.stdout.write(
+    json ? `${JSON.stringify(report, null, 2)}\n` : formatDoctorReport(report),
+  );
   return report.ok ? 0 : 1;
 }
 

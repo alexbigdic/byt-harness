@@ -53,3 +53,25 @@ test("doctor warns without an API key and fails on invalid config", async () => 
     await rm(f.root, { recursive: true, force: true });
   }
 });
+
+
+test("doctor --json emits the report as JSON", async () => {
+  const { doctorMain } = await import("./doctor.js");
+  const root = await mkdtemp(join(tmpdir(), "byt-doctor-"));
+  const original = process.stdout.write.bind(process.stdout);
+  let out = "";
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    out += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stdout.write;
+  try {
+    const code = await doctorMain(["-C", root, "--json"], { BYT_CONFIG_PATH: join(root, "missing.json") });
+    assert.equal(code, 0);
+    const report = JSON.parse(out) as { checks: Array<{ name: string; status: string }>; ok: boolean };
+    assert.equal(report.ok, true);
+    assert.ok(report.checks.some((check) => check.name === "node" && check.status === "ok"));
+  } finally {
+    process.stdout.write = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
