@@ -326,4 +326,5 @@ PLAN.md
   （共 196 个）。
 - [x] M13.51 数组参数容错 —— 2026-12-14：模型偶尔把数组参数序列化成 JSON 字符串；
   `z.preprocess` 统一恢复（`write_xlsx` 的 rows/sheets、`write_pptx` 的 slides、
-  `edit_file` 的 edits），非法内容仍按普通校验错误处理；新增 3 个测试（共 199 个）。
+  `edit_file` 的 edits、`todo_write` 的 todos），非法内容仍按普通校验错误处理；
+  新增 4 个测试（共 200 个）。

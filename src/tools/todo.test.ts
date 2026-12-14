@@ -32,3 +32,16 @@ test("todo_write replaces the session list", async () => {
     await temp.cleanup();
   }
 });
+
+test("accepts JSON-stringified todo lists", async () => {
+  const ctx = { todos: { items: [] } } as unknown as ToolContext;
+  const output = await todoWriteTool.execute(
+    JSON.parse('{"todos":' + JSON.stringify(JSON.stringify([
+      { content: "first", status: "in_progress" },
+      { content: "second", status: "pending" },
+    ])) + '}'),
+    ctx,
+  );
+  assert.match(output, /1\. \[in_progress\] first/);
+  assert.equal(ctx.todos.items.length, 2);
+});

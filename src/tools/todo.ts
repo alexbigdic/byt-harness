@@ -1,15 +1,15 @@
 import { z } from "zod";
+import { parseJsonArray } from "./coerce.js";
 import { defineTool } from "./types.js";
 
 const todoSchema = z.object({
   todos: z
-    .array(
+    .preprocess(parseJsonArray, z.array(
       z.object({
         content: z.string().min(1).describe("What needs to be done"),
         status: z.enum(["pending", "in_progress", "completed"]),
       }),
-    )
-    .max(50)
+    ).max(50))
     .describe("The complete todo list; it replaces the previous list"),
 });
 
