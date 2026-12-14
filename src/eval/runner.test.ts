@@ -52,3 +52,37 @@ test("discovers tasks and reports pass/fail with tokens", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("concurrent runs keep results in task order", async () => {
+  const root = await mkdtemp(join(tmpdir(), "byt-evals-"));
+  try {
+    for (const name of ["c-task", "a-task", "b-task"]) {
+      const dir = join(root, name);
+      await mkdir(dir);
+      await writeFile(join(dir, "task.md"), `run ${name}\n`);
+      await writeFile(join(dir, "verify.sh"), "exit 0\n");
+    }
+    const tasks = await discoverEvalTasks(root);
+    const provider = new ScriptedProvider(
+      tasks.map((task) => [
+        { type: "text_delta", text: task.name },
+        { type: "usage", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } },
+        { type: "finish", reason: "stop" },
+      ]),
+    );
+    const report = await runEvalSuite(tasks, {
+      provider,
+      model: "test-model",
+      maxTurns: 2,
+      concurrency: 3,
+    });
+    assert.deepEqual(
+      report.tasks.map((task) => task.name),
+      ["a-task", "b-task", "c-task"],
+    );
+    assert.equal(report.passed, 3);
+    assert.equal(report.totalTokens, 6);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

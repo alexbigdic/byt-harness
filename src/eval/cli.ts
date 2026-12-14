@@ -16,6 +16,7 @@ Options:
       --api-key <key>      API key (prefer BYT_API_KEY)
       --max-turns <n>      Maximum model turns per task (default 30)
       --repeat <n>         Run the whole suite n times (default 1)
+  -j, --jobs <n>           Run n tasks in parallel (default 1)
       --list               List discovered tasks and exit
       --no-sandbox         Disable the OS command sandbox (dangerous)
       --json               Emit the report as JSON
@@ -28,6 +29,7 @@ export async function evalMain(argv: string[]): Promise<number> {
   let json = false;
   let maxTurns = 30;
   let repeat = 1;
+  let jobs = 1;
   let list = false;
   const overrides: ConfigOverrides = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -87,6 +89,15 @@ export async function evalMain(argv: string[]): Promise<number> {
         repeat = Number(value);
         break;
       }
+      case "--jobs":
+      case "-j": {
+        const value = take();
+        if (!value || !/^\d+$/.test(value) || Number(value) <= 0) {
+          return evalError("--jobs requires a positive integer");
+        }
+        jobs = Number(value);
+        break;
+      }
       case "--list":
         list = true;
         break;
@@ -143,6 +154,7 @@ export async function evalMain(argv: string[]): Promise<number> {
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       contextWindow: config.contextWindow,
+      concurrency: jobs,
     }));
   }
 

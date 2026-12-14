@@ -10,7 +10,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 192 个测试
+pnpm test        # 193 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -395,6 +395,7 @@ export BYT_API_KEY=...
 pnpm eval                         # 全部任务，通过率/token/轮数报表
 pnpm eval --task fix-add          # 单个任务
 pnpm eval --repeat 3              # 重复 3 次，输出每任务通过率/平均 token/轮数
+pnpm eval -j 4                    # 4 个任务并行（默认 1）
 pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs + aggregate）
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```

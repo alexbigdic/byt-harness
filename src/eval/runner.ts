@@ -47,6 +47,8 @@ export interface EvalRunOptions {
   maxTokens?: number;
   temperature?: number;
   signal?: AbortSignal;
+  /** Number of tasks to run in parallel (default 1). */
+  concurrency?: number;
 }
 
 export async function discoverEvalTasks(root: string): Promise<EvalTask[]> {
@@ -157,8 +159,21 @@ export async function runEvalTask(task: EvalTask, options: EvalRunOptions): Prom
 
 export async function runEvalSuite(tasks: EvalTask[], options: EvalRunOptions): Promise<EvalReport> {
   const started = Date.now();
-  const results: EvalTaskResult[] = [];
-  for (const task of tasks) results.push(await runEvalTask(task, options));
+  const results: EvalTaskResult[] = new Array(tasks.length);
+  const workers = Math.max(1, Math.min(options.concurrency ?? 1, tasks.length));
+  let next = 0;
+  if (workers === 1) {
+    for (const task of tasks) results[next++] = await runEvalTask(task, options);
+  } else {
+    const runWorker = async (): Promise<void> => {
+      while (true) {
+        const index = next++;
+        if (index >= tasks.length) return;
+        results[index] = await runEvalTask(tasks[index]!, options);
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => runWorker()));
+  }
   return {
     passed: results.filter((task) => task.passed).length,
     total: results.length,
