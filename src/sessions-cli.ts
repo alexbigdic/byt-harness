@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { SessionStore, shortId } from "./session/store.js";
 
@@ -71,8 +72,16 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   const store = new SessionStore();
   let sessions = await store.list();
   if (parsed.workspace) {
-    const target = resolve(parsed.workspace);
-    sessions = sessions.filter((s) => resolve(s.workspace) === target);
+    // Compare real paths: a session may store the realpath while the user
+    // passes a symlinked path (e.g. /tmp vs /private/tmp on macOS).
+    const requested = parsed.workspace;
+    const target = await realpath(requested).catch(() => resolve(requested));
+    const targetById = new Map<string, string>();
+    for (const session of sessions) {
+      const real = await realpath(session.workspace).catch(() => resolve(session.workspace));
+      targetById.set(session.id, real);
+    }
+    sessions = sessions.filter((s) => targetById.get(s.id) === target);
   }
   sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   if (parsed.json) {

@@ -55,3 +55,27 @@ test("byt sessions shows an empty message when none exist", async () => {
     await temp.cleanup();
   }
 });
+
+test("byt sessions -C matches a symlinked workspace path", async () => {
+  const temp = await createTempWorkspace();
+  const linkRoot = await createTempWorkspace();
+  try {
+    const { symlink } = await import("node:fs/promises");
+    const link = join(linkRoot.root, "workspace-link");
+    await symlink(temp.root, link);
+    const store = new SessionStore(join(linkRoot.root, "sessions"));
+    const meta = await store.create({ workspace: temp.root, model: "m", title: "Linked session" });
+    const env = { ...process.env, BYT_SESSIONS_DIR: store.root };
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "src/cli.ts", "sessions", "-C", link, "--json"],
+      { cwd: process.cwd(), env, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const list = JSON.parse(result.stdout) as Array<{ id: string }>;
+    assert.deepEqual(list.map((session) => session.id), [meta.id]);
+  } finally {
+    await temp.cleanup();
+    await linkRoot.cleanup();
+  }
+});

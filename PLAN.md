@@ -304,3 +304,7 @@ PLAN.md
 - [x] M13.44 会话短 ID 解析 —— 2026-12-12：`SessionStore.resolve()` 支持完整 ID、
   唯一后缀/前缀/子串匹配并区分歧义（`AmbiguousSessionError`）；`shortId()` 返回去掉日期前缀的
   可读短 ID；TUI/Web UI 显示短 ID；`--resume`/`byt export` 接受短 ID。189 个测试。
+- [x] M13.45 工作区路径过滤修复 —— 2026-12-14：`byt sessions -C` 与 `--resume` 的
+  工作区比较改用 realpath，符号链接路径（macOS `/tmp` → `/private/tmp`）不再导致
+  会话匹配失败；`resolve()` 中 workspace 仅作歧义消解，完整 ID 可跨工作区恢复。
+  190 个测试。
