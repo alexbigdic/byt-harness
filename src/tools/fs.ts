@@ -298,7 +298,10 @@ function applyEdits(
     const occurrences = countOccurrences(updated, op.old_string);
     const label = input.edits ? `edits[${index}] (${truncateLabel(op.old_string)})` : "old_string";
     if (occurrences === 0) {
-      throw new ToolError(`${label} not found. Read the file and match the text exactly.`);
+      const hint = nearestSnippet(updated, op.old_string);
+      throw new ToolError(
+        `${label} not found. Read the file and match the text exactly.` + (hint ? `\n${hint}` : ""),
+      );
     }
     if (occurrences > 1 && op.replace_all !== true) {
       throw new ToolError(
@@ -312,6 +315,52 @@ function applyEdits(
     total += occurrences;
   }
   return { updated, count: total };
+}
+
+const MAX_SUGGESTION_CHARS = 600;
+
+/**
+ * Find the closest window of lines to `needle` so a failed edit can show the
+ * model what the file actually contains (usually a whitespace or typo drift).
+ */
+export function nearestSnippet(content: string, needle: string): string | undefined {
+  const needleLines = needle.split("\n").map((line) => line.trim());
+  while (needleLines.length > 0 && needleLines.at(-1) === "") needleLines.pop();
+  while (needleLines.length > 0 && needleLines[0] === "") needleLines.shift();
+  if (needleLines.length === 0) return undefined;
+
+  const contentLines = content.split("\n");
+  const size = needleLines.length;
+  if (contentLines.length < size) return undefined;
+
+  let bestStart = -1;
+  let bestScore = 0;
+  for (let start = 0; start + size <= contentLines.length; start += 1) {
+    let score = 0;
+    for (let index = 0; index < size; index += 1) {
+      const actual = contentLines[start + index]!.trim();
+      const expected = needleLines[index]!;
+      if (actual === expected) score += 2;
+      else if (expected !== "" && (actual.includes(expected) || expected.includes(actual))) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = start;
+    }
+  }
+
+  // Require at least half the lines to be exact or near matches.
+  if (bestStart < 0 || bestScore < Math.max(2, Math.ceil(size))) return undefined;
+  const snippet = contentLines.slice(bestStart, bestStart + size).join("\n");
+  const clipped =
+    snippet.length > MAX_SUGGESTION_CHARS ? `${snippet.slice(0, MAX_SUGGESTION_CHARS)}…` : snippet;
+  return (
+    `Closest match at lines ${bestStart + 1}-${bestStart + size}:\n` +
+    clipped
+      .split("\n")
+      .map((line) => `  ${line}`)
+      .join("\n")
+  );
 }
 
 function truncateLabel(text: string): string {

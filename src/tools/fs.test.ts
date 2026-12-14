@@ -236,3 +236,44 @@ test("read_file surfaces sheet names in the header for multi-sheet xlsx", async 
     await temp.cleanup();
   }
 });
+
+test("edit_file suggests the closest matching lines when old_string is missing", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(
+      join(temp.root, "a.js"),
+      "function add(a, b) {\n  return a + b;\n}\n",
+    );
+    const ctx = context(temp.root);
+    await assert.rejects(
+      editFileTool.execute(
+        { path: "a.js", old_string: "function add(a,b) {\n  return a + b;\n}", new_string: "x" },
+        ctx,
+      ),
+      /Closest match at lines 1-3:\n  function add\(a, b\) \{/,
+    );
+    // Nothing is written when the suggestion is produced.
+    assert.equal(
+      await readFile(join(temp.root, "a.js"), "utf8"),
+      "function add(a, b) {\n  return a + b;\n}\n",
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("edit_file omits the suggestion when nothing is similar", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "alpha\nbeta\n");
+    await assert.rejects(
+      editFileTool.execute(
+        { path: "a.txt", old_string: "completely different content", new_string: "x" },
+        context(temp.root),
+      ),
+      (error: Error) => /not found/.test(error.message) && !/Closest match/.test(error.message),
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});

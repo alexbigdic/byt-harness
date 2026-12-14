@@ -308,3 +308,6 @@ PLAN.md
   工作区比较改用 realpath，符号链接路径（macOS `/tmp` → `/private/tmp`）不再导致
   会话匹配失败；`resolve()` 中 workspace 仅作歧义消解，完整 ID 可跨工作区恢复。
   190 个测试。
+- [x] M13.46 编辑失败提示 —— 2026-12-14：`edit_file` 在 `old_string` 未命中时给出
+  最接近的行窗口（`Closest match at lines X-Y`），帮助模型自我纠正空白/拼写漂移；
+  无相似内容时不添加噪声。新增 2 个测试（共 192 个）。
