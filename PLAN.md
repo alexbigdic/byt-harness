@@ -311,3 +311,6 @@ PLAN.md
 - [x] M13.46 编辑失败提示 —— 2026-12-14：`edit_file` 在 `old_string` 未命中时给出
   最接近的行窗口（`Closest match at lines X-Y`），帮助模型自我纠正空白/拼写漂移；
   无相似内容时不添加噪声。新增 2 个测试（共 192 个）。
+- [x] M13.47 多阶段评测任务 —— 2026-12-14：新增 `quarterly-close`（修 CSV 报表脚本的
+  两个 bug、跑出 `report.json`、用 `write_docx` 生成汇总），13 turns / 84,027 tokens，
+  明显高于普通任务的 3-6 轮，用于区分模型；共 34 个任务。

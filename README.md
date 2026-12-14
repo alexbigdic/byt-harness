@@ -399,7 +399,7 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 33 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+当前 34 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。

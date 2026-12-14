@@ -51,6 +51,8 @@ PPTX 表格/备注、跨文档对账）。
   21,379 tokens（落盘机制后）。
 - `multi-file-library`：`store.js`/`loans.js`/`index.js` 三个源文件，检查库存、UTC 到期日、
   逾期费、借还状态和快照；7 turns / 37,977 tokens（单独跑 11 turns）。
+- `quarterly-close`：多阶段任务——修好只读一个季度、忽略退款的报表脚本，跑出 `report.json`，
+  再用 `write_docx` 生成分区域汇总；13 turns / 84,027 tokens。
 - `multi-file-orders`：`money.js`/`pricing.js`/`orders.js`/`report.js` 四层管线，修复百分比、
   税、库存扣减、状态和报表；10 turns / 56,443 tokens。
 
