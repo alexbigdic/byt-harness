@@ -403,8 +403,9 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
-2026-12-12 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：33/33 通过，
-1,422,581 tokens，677.0s（seatbelt 沙箱下）。包含 `debug-from-log`：从 194KiB 噪声日志
+2026-12-12 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：33 任务 33/33 通过，
+1,422,581 tokens，677.0s（seatbelt 沙箱下）；新增的 `quarterly-close` 单独 1/1，
+84,027 tokens，43.6s。包含 `debug-from-log`：从 194KiB 噪声日志
 定位失败并修复源码。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
