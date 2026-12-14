@@ -334,3 +334,6 @@ PLAN.md
 - [x] M13.53 只读工具路径错误 —— 2026-12-15：`list_dir`/`glob`/`grep` 对不存在的路径返回
   `Directory not found` / `Path not found`，与 `read_file` 一致，不再暴露 ENOENT；
   新增 1 个测试（共 202 个）。
+- [x] M13.54 命令执行加固 —— 2026-12-15：`run_command` 不再把 `BYT_API_KEY`/
+  `OPENAI_API_KEY` 传给子进程（避免任意命令读到 harness 凭据）；`cwd` 不存在时返回
+  `Working directory not found` 而不是 ENOENT；新增 2 个测试（共 204 个）。

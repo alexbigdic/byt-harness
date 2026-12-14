@@ -91,3 +91,42 @@ test("run_command refuses a denied command before spawning it", async () => {
     await temp.cleanup();
   }
 });
+
+test("does not leak harness credentials into commands", async () => {
+  const temp = await createTempWorkspace();
+  const saved = { BYT_API_KEY: process.env.BYT_API_KEY, OPENAI_API_KEY: process.env.OPENAI_API_KEY };
+  process.env.BYT_API_KEY = "sk-secret-byt";
+  process.env.OPENAI_API_KEY = "sk-secret-openai";
+  try {
+    const output = await runShell(
+      "printf '%s|%s' \"${BYT_API_KEY:-unset}\" \"${OPENAI_API_KEY:-unset}\"",
+      temp.root,
+      5000,
+      new AbortController().signal,
+    );
+    assert.match(output, /stdout:\nunset\|unset/);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await temp.cleanup();
+  }
+});
+
+test("reports a missing working directory", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await assert.rejects(
+      runCommandTool.execute({ command: "printf hi", cwd: "missing" }, ctx),
+      /Working directory not found: missing/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});

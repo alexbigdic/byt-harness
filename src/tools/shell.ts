@@ -30,7 +30,8 @@ export const runCommandTool = defineTool({
     const denied = commandDeniedReason(input.command);
     if (denied) throw new ToolError(`Command blocked by denylist: ${denied}`);
     const cwd = ctx.workspace.resolve(input.cwd ?? ".");
-    const info = await stat(cwd);
+    const info = await stat(cwd).catch(() => null);
+    if (info === null) throw new ToolError(`Working directory not found: ${input.cwd ?? "."}`);
     if (!info.isDirectory()) throw new ToolError(`Not a directory: ${input.cwd ?? "."}`);
     return runShell(input.command, cwd, input.timeout_ms ?? 120_000, ctx.signal);
   },
@@ -50,10 +51,14 @@ export function runShell(
     }
 
     const sandbox = createSandboxPlan(command, cwd, options);
+    // Never hand the harness's own credentials to arbitrary commands.
+    const env = { ...process.env };
+    delete env.BYT_API_KEY;
+    delete env.OPENAI_API_KEY;
     const child = spawn(sandbox.command, sandbox.args, {
       cwd,
       shell: false,
-      env: process.env,
+      env,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
