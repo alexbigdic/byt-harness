@@ -35,6 +35,29 @@ const schema = z.object({
     ),
 });
 
+/**
+ * Models sometimes serialize the structured block array into a JSON string.
+ * The `content` union would then treat it as plain text and silently write the
+ * JSON as one paragraph, so recover a valid block array instead.
+ */
+export function normalizeDocxContent(content: string | DocxBlock[]): string | DocxBlock[] {
+  if (typeof content !== "string") return content;
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return content;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return content;
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return content;
+  const blocks = parsed.filter(
+    (item): item is DocxBlock =>
+      typeof item === "object" && item !== null && typeof (item as { type?: unknown }).type === "string",
+  );
+  return blocks.length === parsed.length ? blocks : content;
+}
+
 export const writeDocxTool = defineTool({
   name: "write_docx",
   description:
@@ -62,7 +85,7 @@ export const writeDocxTool = defineTool({
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
     let data: Buffer;
     try {
-      data = buildDocx(input.content);
+      data = buildDocx(normalizeDocxContent(input.content));
     } catch (error) {
       throw new ToolError(error instanceof Error ? error.message : String(error));
     }

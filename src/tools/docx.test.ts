@@ -131,3 +131,45 @@ test("extracts DOCX tables as tab-separated rows", () => {
   ]);
   assert.equal(extractDocxText(data), "Before\nRegion\tNote\nNorth\tok\nAfter");
 });
+
+test("write_docx recovers a JSON-stringified block array", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    const blocks = JSON.stringify([
+      { type: "heading", text: "Title", level: 1 },
+      { type: "table", rows: [["A", "B"], ["1", "2"]], header: true },
+    ]);
+    await writeDocxTool.execute({ path: "report.docx", content: blocks }, ctx);
+    const xml = readZipEntries(await readFile(join(temp.root, "report.docx")))
+      .get("word/document.xml")!
+      .toString("utf8");
+    assert.match(xml, /<w:pStyle w:val="Heading1"\/>/);
+    assert.match(xml, /<w:tbl>/);
+    assert.doesNotMatch(xml, /\[&quot;type&quot;|\[\{"type"/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("write_docx keeps ordinary bracket text as plain text", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute({ path: "memo.docx", content: "[draft] intro" }, ctx);
+    assert.equal(
+      extractDocxText(await readFile(join(temp.root, "memo.docx"))),
+      "[draft] intro",
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});
