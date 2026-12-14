@@ -4,7 +4,7 @@ import type { AgentEvent } from "./agent/loop.js";
 import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, Usage } from "./providers/types.js";
-import type { SessionStore } from "./session/store.js";
+import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
   clip,
@@ -264,7 +264,7 @@ function TuiApp({
             ? "no sessions"
             : sessions
                 .slice(0, 10)
-                .map((meta) => `${meta.id}  ${meta.title}`)
+                .map((meta) => `${shortId(meta.id)}  ${meta.title}`)
                 .join("\n"),
         );
         return;
