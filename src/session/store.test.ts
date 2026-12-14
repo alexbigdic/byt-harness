@@ -80,10 +80,12 @@ test("resolves a full id and a unique prefix", async () => {
     const a = await store.create({ workspace: "/tmp/a", model: "m", title: "a" });
     await store.create({ workspace: "/tmp/b", model: "m", title: "b" });
     assert.equal((await store.resolve(a.id)).id, a.id);
-    assert.equal((await store.resolve(a.id)).id, a.id);
     assert.equal((await store.resolve(shortId(a.id))).id, a.id);
     await assert.rejects(() => store.resolve("nope"), SessionNotFoundError);
-    await assert.rejects(() => store.resolve(shortId(a.id), "/tmp/b"), SessionNotFoundError);
+    // workspace is only a disambiguation hint: a globally unique id resolves
+    // regardless of workspace (preserving the old loadMeta cross-workspace behaviour).
+    assert.equal((await store.resolve(a.id, "/tmp/b")).id, a.id);
+    assert.equal((await store.resolve(shortId(a.id), "/tmp/b")).id, a.id);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

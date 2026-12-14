@@ -142,11 +142,14 @@ export class SessionStore {
   async resolve(prefix: string, workspace?: string): Promise<SessionMeta> {
     const value = prefix.trim();
     if (!value) throw new SessionNotFoundError(prefix);
-    const sessions = (await this.list())
-      .filter((meta) => workspace === undefined || meta.workspace === workspace)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    // Resolve globally first: a full id (or globally unique short id) must work
+    // across workspaces, matching the old loadMeta behaviour. `workspace` is
+    // only a disambiguation hint when a fragment matches several sessions.
+    const sessions = (await this.list()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
 
-    // Try tiers in order of specificity; the first tier with any match wins.
+    // Try tiers in order of specificity; the first tier with a unique match wins.
     const tiers = [
       (meta: SessionMeta) => meta.id === value,
       (meta: SessionMeta) => meta.id.endsWith(value),
@@ -155,10 +158,14 @@ export class SessionStore {
     ];
     for (const matches of tiers) {
       const found = sessions.filter(matches);
+      if (found.length === 0) continue;
       if (found.length === 1) return found[0]!;
-      if (found.length > 1) {
-        throw new AmbiguousSessionError(value, found.map((meta) => meta.id));
+      // Multiple matches: prefer the ones in the requested workspace.
+      if (workspace !== undefined) {
+        const scoped = found.filter((meta) => meta.workspace === workspace);
+        if (scoped.length === 1) return scoped[0]!;
       }
+      throw new AmbiguousSessionError(value, found.map((meta) => meta.id));
     }
     throw new SessionNotFoundError(prefix);
   }
