@@ -39,7 +39,8 @@ export const globTool = defineTool({
     }
     const base = input.path ?? ".";
     const baseAbs = ctx.workspace.resolve(base);
-    const info = await stat(baseAbs);
+    const info = await stat(baseAbs).catch(() => null);
+    if (info === null) throw new ToolError(`Directory not found: ${base}`);
     if (!info.isDirectory()) throw new ToolError(`Not a directory: ${base}`);
 
     const limit = input.limit ?? 200;
@@ -89,7 +90,8 @@ export const grepTool = defineTool({
     }
     const nameFilter = input.glob ? globToRegExp(input.glob) : undefined;
     const abs = ctx.workspace.resolve(input.path ?? ".");
-    const info = await stat(abs);
+    const info = await stat(abs).catch(() => null);
+    if (info === null) throw new ToolError(`Path not found: ${input.path ?? "."}`);
     const limit = input.max_results ?? 100;
     const matches: string[] = [];
     let scanned = 0;

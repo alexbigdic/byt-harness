@@ -223,7 +223,8 @@ export const listDirTool = defineTool({
   async execute(input, ctx) {
     const rawPath = input.path ?? ".";
     const abs = ctx.workspace.resolve(rawPath);
-    const info = await stat(abs);
+    const info = await stat(abs).catch(() => null);
+    if (info === null) throw new ToolError(`Directory not found: ${rawPath}`);
     if (!info.isDirectory()) throw new ToolError(`Not a directory: ${rawPath}`);
     const entries = await readdir(abs, { withFileTypes: true });
     entries.sort((a, b) => {

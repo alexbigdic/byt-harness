@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createTempWorkspace } from "../test-helpers.js";
 import { Workspace } from "../workspace.js";
+import { listDirTool } from "./fs.js";
 import { globTool, grepTool } from "./search.js";
 import type { ToolContext } from "./types.js";
 
@@ -132,6 +133,18 @@ test("grep with include_office searches every XLSX worksheet", async () => {
     };
     const found = await grepTool.execute({ pattern: "HiddenNeedle", include_office: true }, ctx);
     assert.match(found, /HiddenNeedle/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("read-only tools explain missing paths", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx = context(temp.root);
+    await assert.rejects(() => listDirTool.execute({ path: "nope" }, ctx), /Directory not found: nope/);
+    await assert.rejects(() => globTool.execute({ pattern: "*.ts", path: "nope" }, ctx), /Directory not found: nope/);
+    await assert.rejects(() => grepTool.execute({ pattern: "x", path: "nope" }, ctx), /Path not found: nope/);
   } finally {
     await temp.cleanup();
   }

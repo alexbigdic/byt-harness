@@ -331,3 +331,6 @@ PLAN.md
 - [x] M13.52 文件工具错误信息 —— 2026-12-14：`read_file`/`edit_file` 对不存在的文件返回
   `File not found: <path>`（不再暴露 ENOENT 原始错误），对目录提示改用 `list_dir`；
   新增 1 个测试（共 201 个）。
+- [x] M13.53 只读工具路径错误 —— 2026-12-15：`list_dir`/`glob`/`grep` 对不存在的路径返回
+  `Directory not found` / `Path not found`，与 `read_file` 一致，不再暴露 ENOENT；
+  新增 1 个测试（共 202 个）。
