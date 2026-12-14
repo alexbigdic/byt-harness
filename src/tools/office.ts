@@ -2,6 +2,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { buildXlsx } from "../office/xlsx-write.js";
+import { parseJsonArray } from "./coerce.js";
 import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError } from "./types.js";
 
@@ -13,26 +14,23 @@ const formulaCellSchema = z.object({
     .describe("Optional cached result for readers that do not recalculate"),
 });
 const cellSchema = z.union([z.string(), z.number(), z.null(), formulaCellSchema]);
+const rowsSchema = z.preprocess(parseJsonArray, z.array(z.array(cellSchema)).min(1));
 const sheetSchema = z.object({
   sheet: z.string().optional().describe("Worksheet name"),
-  rows: z
-    .array(z.array(cellSchema))
-    .min(1)
+  rows: rowsSchema
     .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
 });
 const legacySchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
   sheet: z.string().optional().describe("Worksheet name (default: Sheet1)"),
-  rows: z
-    .array(z.array(cellSchema))
-    .min(1)
-    .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
+  rows: rowsSchema.describe(
+    "Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula",
+  ),
 });
 const multiSchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
   sheets: z
-    .array(sheetSchema)
-    .min(1)
+    .preprocess(parseJsonArray, z.array(sheetSchema).min(1))
     .describe("Worksheets, each with a name and row-major cells"),
 });
 const schema = z.union([legacySchema, multiSchema]);

@@ -324,3 +324,6 @@ PLAN.md
   现在若字符串是合法 JSON 且每项都是块对象，就按结构化块处理；普通方括号文本保持不变。
   `office-docx-rich` 从 30 轮超时/失败降到 3 turns / 14,168 tokens 通过；新增 2 个测试
   （共 196 个）。
+- [x] M13.51 数组参数容错 —— 2026-12-14：模型偶尔把数组参数序列化成 JSON 字符串；
+  `z.preprocess` 统一恢复（`write_xlsx` 的 rows/sheets、`write_pptx` 的 slides），
+  非法内容仍按普通校验错误处理；新增 2 个测试（共 198 个）。

@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { mkdir, stat } from "node:fs/promises";
 import { z } from "zod";
 import { buildPptx } from "../office/pptx-write.js";
+import { parseJsonArray } from "./coerce.js";
 import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError } from "./types.js";
 
@@ -10,7 +11,7 @@ const MAX_PPTX_BYTES = 20 * 1024 * 1024;
 const schema = z.object({
   path: z.string().min(1).describe("Destination .pptx path relative to the workspace root"),
   slides: z
-    .array(
+    .preprocess(parseJsonArray, z.array(
       z.object({
         title: z.string().min(1).describe("Slide title"),
         subtitle: z.string().optional().describe("Optional subtitle beneath the title"),
@@ -36,8 +37,7 @@ const schema = z.object({
           .describe("Optional table rendered beneath the bullets"),
         notes: z.string().optional().describe("Speaker notes (not visible on the slide)"),
       }),
-    )
-    .min(1)
+    ).min(1))
     .describe("Slides in order"),
 });
 

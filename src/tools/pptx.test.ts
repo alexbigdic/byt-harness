@@ -103,3 +103,27 @@ test("write_pptx rejects oversized tables", async () => {
     /row count/,
   );
 });
+
+test("write_pptx accepts JSON-stringified slides", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writePptxTool.execute(
+      {
+        path: "deck.pptx",
+        slides: JSON.stringify([{ title: "Recovered", bullets: ["one", { text: "two", level: 1 }] }]),
+      },
+      ctx,
+    );
+    const text = extractPptxText(await readFile(join(temp.root, "deck.pptx")));
+    assert.match(text, /Recovered/);
+    assert.match(text, /one/);
+    assert.match(text, /two/);
+  } finally {
+    await temp.cleanup();
+  }
+});

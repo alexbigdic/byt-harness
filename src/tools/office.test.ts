@@ -201,3 +201,35 @@ test("read_file surfaces the available worksheet names for multi-sheet workbooks
   assert.equal(text, "Total\t3");
   assert.deepEqual(listXlsxSheets(data), ["Summary", "Details"]);
 });
+
+test("write_xlsx accepts JSON-stringified rows and sheets", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeXlsxTool.execute(
+      { path: "one.xlsx", rows: JSON.stringify([["Name", "Score"], ["Alice", 42]]) },
+      ctx,
+    );
+    const single = extractXlsxText(await readFile(join(temp.root, "one.xlsx")));
+    assert.match(single, /Name\tScore/);
+    assert.match(single, /Alice\t42/);
+
+    await writeXlsxTool.execute(
+      {
+        path: "two.xlsx",
+        sheets: JSON.stringify([
+          { sheet: "A", rows: [["a1"]] },
+          { sheet: "B", rows: [["b1"]] },
+        ]),
+      },
+      ctx,
+    );
+    assert.deepEqual(listXlsxSheets(await readFile(join(temp.root, "two.xlsx"))), ["A", "B"]);
+  } finally {
+    await temp.cleanup();
+  }
+});
