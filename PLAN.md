@@ -328,3 +328,6 @@ PLAN.md
   `z.preprocess` 统一恢复（`write_xlsx` 的 rows/sheets、`write_pptx` 的 slides、
   `edit_file` 的 edits、`todo_write` 的 todos），非法内容仍按普通校验错误处理；
   新增 4 个测试（共 200 个）。
+- [x] M13.52 文件工具错误信息 —— 2026-12-14：`read_file`/`edit_file` 对不存在的文件返回
+  `File not found: <path>`（不再暴露 ENOENT 原始错误），对目录提示改用 `list_dir`；
+  新增 1 个测试（共 201 个）。

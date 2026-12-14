@@ -299,3 +299,25 @@ test("edit_file accepts JSON-stringified edits", async () => {
     await temp.cleanup();
   }
 });
+
+test("read_file and edit_file explain missing files and directories", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await mkdir(join(temp.root, "sub"));
+    const ctx = context(temp.root);
+    await assert.rejects(
+      readFileTool.execute({ path: "missing.txt" }, ctx),
+      /File not found: missing\.txt/,
+    );
+    await assert.rejects(
+      readFileTool.execute({ path: "sub" }, ctx),
+      /Not a file: sub \(use list_dir for directories\)/,
+    );
+    await assert.rejects(
+      editFileTool.execute({ path: "missing.txt", old_string: "a", new_string: "b" }, ctx),
+      /File not found: missing\.txt/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});

@@ -44,8 +44,12 @@ export const readFileTool = defineTool({
   parameters: readSchema,
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
-    const info = await stat(abs);
-    if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
+    const info = await stat(abs).catch(() => null);
+    if (info === null) throw new ToolError(`File not found: ${input.path}`);
+    if (info.isDirectory()) {
+      throw new ToolError(`Not a file: ${input.path} (use list_dir for directories)`);
+    }
+    if (!info.isFile()) throw new ToolError(`Not a regular file: ${input.path}`);
     const rel = ctx.workspace.relative(abs);
     const office = isOfficePath(abs);
     const pdf = input.path.toLowerCase().endsWith(".pdf");
@@ -188,7 +192,8 @@ export const editFileTool = defineTool({
   },
   async execute(input, ctx) {
     const abs = ctx.workspace.resolve(input.path);
-    const info = await stat(abs);
+    const info = await stat(abs).catch(() => null);
+    if (info === null) throw new ToolError(`File not found: ${input.path}`);
     if (!info.isFile()) throw new ToolError(`Not a file: ${input.path}`);
     if (info.size > MAX_READ_BYTES) throw new ToolError(`File is too large: ${input.path}`);
 
