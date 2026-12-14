@@ -10,6 +10,7 @@ import {
   readFingerprint,
   setCachedRead,
 } from "./read-cache.js";
+import { parseJsonArray } from "./coerce.js";
 import { defineTool, ToolError } from "./types.js";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -156,8 +157,7 @@ const editSchema = z
     new_string: z.string().optional().describe("Replacement text (single-edit form)"),
     replace_all: z.boolean().optional().describe("Replace every occurrence (single-edit form)"),
     edits: z
-      .array(singleEditSchema)
-      .min(1)
+      .preprocess(parseJsonArray, z.array(singleEditSchema).min(1))
       .optional()
       .describe("Apply several replacements atomically in the given order (batch form)"),
   })

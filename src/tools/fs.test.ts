@@ -277,3 +277,25 @@ test("edit_file omits the suggestion when nothing is similar", async () => {
     await temp.cleanup();
   }
 });
+
+test("edit_file accepts JSON-stringified edits", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "a.txt"), "one\ntwo\n");
+    const ctx = context(temp.root);
+    const result = await editFileTool.execute(
+      {
+        path: "a.txt",
+        edits: JSON.stringify([
+          { old_string: "one", new_string: "1" },
+          { old_string: "two", new_string: "2" },
+        ]),
+      },
+      ctx,
+    );
+    assert.match(result, /2 occurrences/);
+    assert.equal(await readFile(join(temp.root, "a.txt"), "utf8"), "1\n2\n");
+  } finally {
+    await temp.cleanup();
+  }
+});
