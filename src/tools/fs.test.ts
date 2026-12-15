@@ -321,3 +321,18 @@ test("read_file and edit_file explain missing files and directories", async () =
     await temp.cleanup();
   }
 });
+
+test("edit_file matches LF edits in CRLF files and keeps CRLF", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "win.txt"), "alpha\r\nbeta\r\n");
+    const result = await editFileTool.execute(
+      { path: "win.txt", old_string: "alpha\nbeta", new_string: "one\ntwo" },
+      context(temp.root),
+    );
+    assert.match(result, /1 occurrence/);
+    assert.equal(await readFile(join(temp.root, "win.txt"), "utf8"), "one\r\ntwo\r\n");
+  } finally {
+    await temp.cleanup();
+  }
+});

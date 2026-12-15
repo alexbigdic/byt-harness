@@ -301,7 +301,18 @@ function applyEdits(
   let updated = content;
   let total = 0;
   for (const [index, op] of operations.entries()) {
-    const occurrences = countOccurrences(updated, op.old_string);
+    let needle = op.old_string;
+    let replacement = op.new_string ?? "";
+    let occurrences = countOccurrences(updated, needle);
+    if (occurrences === 0 && updated.includes("\r\n") && !needle.includes("\r\n")) {
+      // CRLF files: retry with the file's line endings so a LF-based edit still matches.
+      const crlfNeedle = needle.replace(/\r?\n/g, "\r\n");
+      if (countOccurrences(updated, crlfNeedle) > 0) {
+        needle = crlfNeedle;
+        replacement = replacement.replace(/\r?\n/g, "\r\n");
+        occurrences = countOccurrences(updated, needle);
+      }
+    }
     const label = input.edits ? `edits[${index}] (${truncateLabel(op.old_string)})` : "old_string";
     if (occurrences === 0) {
       const hint = nearestSnippet(updated, op.old_string);
@@ -314,10 +325,9 @@ function applyEdits(
         `${label} occurs ${occurrences} times; include more context or set replace_all=true.`,
       );
     }
-    const replacement = op.new_string ?? "";
     updated = op.replace_all === true
-      ? updated.split(op.old_string).join(replacement)
-      : updated.replace(op.old_string, replacement);
+      ? updated.split(needle).join(replacement)
+      : updated.replace(needle, replacement);
     total += occurrences;
   }
   return { updated, count: total };
