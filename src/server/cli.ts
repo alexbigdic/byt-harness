@@ -7,6 +7,8 @@ import { PermissionGate, type PermissionMode } from "../permissions.js";
 import { OpenAIProvider, openCodeSessionHeaders } from "../providers/openai.js";
 import { SessionStore } from "../session/store.js";
 import { createDefaultRegistry } from "../tools/index.js";
+import { registerToolPlugins } from "../tools/plugin.js";
+import { parseLspServers } from "../lsp/servers.js";
 import { discoverSkills } from "../skills.js";
 import { Workspace, WorkspaceError } from "../workspace.js";
 import { createBytServer } from "./app.js";
@@ -27,10 +29,13 @@ Options:
       --plan               Plan mode
       --yolo               Allow every tool (only for trusted local use)
       --allow <pattern>    Auto-allow a permission key (repeatable)
+      --plugin <path>      Load a tool plugin module (repeatable)
+      --lsp <ext=cmd>      Enable a language server for an extension (repeatable)
       --token <token>      Require a bearer token for /api/* (or BYT_SERVER_TOKEN)
       --no-session         Disable session persistence
       --max-turns <n>      Maximum model turns
       --context-window <n> Context window in tokens
+      --no-sandbox         Disable the OS command sandbox (dangerous)
   -h, --help               Show this help
 
 Without --token, only loopback binds are allowed. Non-loopback binds require a
@@ -47,6 +52,8 @@ export async function serveMain(argv: string[]): Promise<number> {
   let noSession = false;
   let maxTurns: number | undefined;
   let contextWindow: number | undefined;
+  const plugins: string[] = [];
+  const lsp: string[] = [];
   let token = process.env.BYT_SERVER_TOKEN;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -134,6 +141,18 @@ export async function serveMain(argv: string[]): Promise<number> {
       case "--no-sandbox":
         process.env.BYT_SANDBOX = "off";
         break;
+      case "--plugin": {
+        const value = take();
+        if (value === null || value.trim() === "") return usageError("--plugin needs a value");
+        plugins.push(value);
+        break;
+      }
+      case "--lsp": {
+        const value = take();
+        if (value === null || value.trim() === "") return usageError("--lsp needs a value");
+        lsp.push(value);
+        break;
+      }
       case "--max-turns": {
         const value = take();
         const parsed = value === null ? NaN : Number(value);
@@ -184,6 +203,21 @@ export async function serveMain(argv: string[]): Promise<number> {
     process.stderr.write(`byt: skill warning: ${warning}\n`);
   }
   const registry = createDefaultRegistry(discoveredSkills.skills);
+  if (plugins.length > 0) {
+    try {
+      await registerToolPlugins(registry, plugins);
+    } catch (error) {
+      process.stderr.write(`byt serve: ${messageOf(error)}\n`);
+      return 2;
+    }
+  }
+  let lspServers;
+  try {
+    lspServers = parseLspServers(lsp);
+  } catch (error) {
+    process.stderr.write(`byt serve: ${messageOf(error)}\n`);
+    return 2;
+  }
   const gate = new PermissionGate({ mode: permissionMode, allowPatterns: allow });
   const provider = new OpenAIProvider({
     baseUrl: config.baseUrl,
@@ -202,6 +236,7 @@ export async function serveMain(argv: string[]): Promise<number> {
       skills: discoveredSkills.skills,
     }),
     sessionStore,
+    lspServers,
     maxTurns,
     contextWindow: contextWindow ?? config.contextWindow,
     maxTokens: config.maxTokens,

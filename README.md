@@ -117,6 +117,7 @@ macOS `brew install poppler`，Debian/Ubuntu `apt install poppler-utils`；未�
 ```bash
 pnpm byt serve --port 8787 --workspace .
 # 打开 http://127.0.0.1:8787/
+# 与 CLI 相同的工具扩展：--plugin <path>、--lsp <ext>=<command>
 
 # 需要从其他主机访问时，必须设置 token
 BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
