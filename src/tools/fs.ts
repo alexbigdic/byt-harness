@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream, openSync, closeSync, readSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { lstat, mkdir, readFile, readlink, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -55,7 +57,13 @@ export const readFileTool = defineTool({
     const pdf = input.path.toLowerCase().endsWith(".pdf");
     const maxBytes = office || pdf ? MAX_OFFICE_BYTES : MAX_READ_BYTES;
     if (info.size > maxBytes) {
-      throw new ToolError(`File is too large (${info.size} bytes); maximum is ${maxBytes}`);
+      if (office || pdf) {
+        throw new ToolError(`File is too large (${info.size} bytes); maximum is ${maxBytes}`);
+      }
+      const offset = input.offset ?? 1;
+      const limit = input.limit ?? 500;
+      const window = await readLargeTextWindow(abs, offset, limit);
+      return formatLargeWindow(rel, window, info.size, offset, limit);
     }
 
     const offset = input.offset ?? 1;
@@ -250,6 +258,69 @@ export const listDirTool = defineTool({
     return capOutput(`${header}\n${lines.join("\n")}`);
   },
 });
+
+interface LargeWindow {
+  lines: string[];
+  reachedEnd: boolean;
+  binary: boolean;
+}
+
+/**
+ * Stream a window of lines from a file larger than the in-memory read limit so
+ * big logs stay readable without loading the whole file.
+ */
+async function readLargeTextWindow(abs: string, offset: number, limit: number): Promise<LargeWindow> {
+  const probe = Buffer.alloc(8192);
+  const fd = openSync(abs, "r");
+  let probed = 0;
+  try {
+    probed = readSync(fd, probe, 0, probe.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  if (probe.subarray(0, probed).includes(0)) return { lines: [], reachedEnd: false, binary: true };
+
+  const stream = createReadStream(abs, { encoding: "utf8" });
+  const reader = createInterface({ input: stream, crlfDelay: Infinity });
+  const lines: string[] = [];
+  let index = 0;
+  let reachedEnd = true;
+  try {
+    for await (const line of reader) {
+      index += 1;
+      if (index < offset) continue;
+      lines.push(line);
+      if (lines.length >= limit) {
+        reachedEnd = false;
+        break;
+      }
+    }
+  } finally {
+    reader.close();
+    stream.destroy();
+  }
+  return { lines, reachedEnd, binary: false };
+}
+
+function formatLargeWindow(
+  rel: string,
+  window: LargeWindow,
+  size: number,
+  offset: number,
+  limit: number,
+): string {
+  if (window.binary) throw new ToolError(`File appears to be binary: ${rel}`);
+  if (window.lines.length === 0) {
+    return `# ${rel} (no lines at offset ${offset}; file is ${size} bytes)`;
+  }
+  const start = offset;
+  const end = offset + window.lines.length - 1;
+  const header =
+    `# ${rel} (large file ${size} bytes: lines ${start}-${end}` +
+    `${window.reachedEnd ? " to end" : `, limit ${limit}`})`;
+  const footer = window.reachedEnd ? "" : `\n[more lines follow: read with offset ${end + 1}]`;
+  return capOutput(`${header}\n${window.lines.join("\n")}${footer}`);
+}
 
 function formatLines(
   rel: string,

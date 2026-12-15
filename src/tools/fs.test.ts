@@ -336,3 +336,42 @@ test("edit_file matches LF edits in CRLF files and keeps CRLF", async () => {
     await temp.cleanup();
   }
 });
+
+test("read_file windows through files larger than the in-memory limit", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const lines = Array.from({ length: 120_000 }, (_, index) => `row ${index + 1} ${"x".repeat(20)}`);
+    const big = join(temp.root, "big.log");
+    await writeFile(big, `${lines.join("\n")}\n`);
+    const ctx = context(temp.root);
+
+    const window = await readFileTool.execute({ path: "big.log", offset: 100_000, limit: 3 }, ctx);
+    assert.match(window, /large file/);
+    assert.match(window, /lines 100000-100002/);
+    assert.match(window, /row 100000 /);
+    assert.match(window, /row 100002 /);
+    assert.match(window, /more lines follow: read with offset 100003/);
+    assert.doesNotMatch(window, /row 100003 /);
+
+    const tail = await readFileTool.execute({ path: "big.log", offset: 119_999, limit: 10 }, ctx);
+    assert.match(tail, /row 120000 /);
+    assert.match(tail, /to end/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("read_file rejects a large binary file", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const data = Buffer.alloc(3 * 1024 * 1024, 104);
+    data[1000] = 0;
+    await writeFile(join(temp.root, "big.bin"), data);
+    await assert.rejects(
+      readFileTool.execute({ path: "big.bin" }, context(temp.root)),
+      /appears to be binary/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});
