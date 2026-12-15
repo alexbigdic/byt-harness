@@ -1,4 +1,6 @@
+import { closeSync, createReadStream, openSync, readSync } from "node:fs";
 import { glob, readFile, readdir, stat } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import { basename, join, sep } from "node:path";
 import { z } from "zod";
 import { extractOfficeText, extractPdfText, isOfficePath, listXlsxSheets } from "../office/index.js";
@@ -98,6 +100,38 @@ export const grepTool = defineTool({
     let matchedFiles = 0;
     const skipped: string[] = [];
 
+    const searchLargeTextFile = async (file: string, rel: string): Promise<void> => {
+      const probe = Buffer.alloc(8192);
+      const fd = openSync(file, "r");
+      let probed = 0;
+      try {
+        probed = readSync(fd, probe, 0, probe.length, 0);
+      } finally {
+        closeSync(fd);
+      }
+      if (probe.subarray(0, probed).includes(0)) return;
+
+      const stream = createReadStream(file, { encoding: "utf8" });
+      const reader = createInterface({ input: stream, crlfDelay: Infinity });
+      let index = 0;
+      let fileMatched = false;
+      try {
+        for await (const line of reader) {
+          throwIfAborted(ctx.signal);
+          index += 1;
+          if (!regex.test(line)) continue;
+          fileMatched = true;
+          matches.push(`${rel}:${index}: ${clipMatchLine(line, regex)}`);
+          if (matches.length >= limit) return;
+        }
+      } finally {
+        reader.close();
+        stream.destroy();
+      }
+      scanned += 1;
+      if (fileMatched) matchedFiles += 1;
+    };
+
     const searchFile = async (file: string): Promise<void> => {
       throwIfAborted(ctx.signal);
       const rel = ctx.workspace.relative(file).split(sep).join("/");
@@ -108,7 +142,12 @@ export const grepTool = defineTool({
       const pdf = file.toLowerCase().endsWith(".pdf");
       const searchableOffice = input.include_office === true && (office || pdf);
       if (fileInfo.size > MAX_FILE_BYTES && !searchableOffice) {
-        skipped.push(`${rel} (${Math.round(fileInfo.size / 1024 / 1024)} MiB > ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MiB)`);
+        if (office) {
+          // Office/PDF files need the whole buffer; report rather than silently skip.
+          skipped.push(`${rel} (${Math.round(fileInfo.size / 1024 / 1024)} MiB > ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MiB)`);
+          return;
+        }
+        await searchLargeTextFile(file, rel);
         return;
       }
       let content: string | null = null;
@@ -140,8 +179,7 @@ export const grepTool = defineTool({
       for (let index = 0; index < lines.length; index += 1) {
         if (!regex.test(lines[index]!)) continue;
         fileMatched = true;
-        const line = lines[index]!.replace(/\r$/, "").slice(0, 500);
-        matches.push(`${rel}:${index + 1}: ${line}`);
+        matches.push(`${rel}:${index + 1}: ${clipMatchLine(lines[index]!, regex)}`);
         if (matches.length >= limit) return;
       }
       if (fileMatched) matchedFiles += 1;
@@ -187,6 +225,16 @@ async function* walk(dir: string, signal: AbortSignal): AsyncGenerator<string, v
       yield full;
     }
   }
+}
+
+/** Keep long lines readable by centering the 500-char window on the match. */
+export function clipMatchLine(line: string, regex: RegExp): string {
+  const clean = line.replace(/\r$/, "");
+  if (clean.length <= 500) return clean;
+  const index = regex.exec(clean)?.index ?? 0;
+  const start = Math.max(0, index - 100);
+  const piece = clean.slice(start, start + 500);
+  return `${start > 0 ? "…" : ""}${piece}${start + 500 < clean.length ? "…" : ""}`;
 }
 
 function globToRegExp(pattern: string): RegExp {

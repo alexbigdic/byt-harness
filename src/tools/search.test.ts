@@ -79,17 +79,29 @@ test("grep reports no matches and rejects invalid regexes", async () => {
   }
 });
 
-test("grep reports files it skipped for being too large", async () => {
+test("grep streams through large text files instead of skipping them", async () => {
   const temp = await createTempWorkspace();
   try {
-    // MAX_FILE_BYTES is 1 MiB; write a 1 MiB+1 file with the pattern at the start.
+    // MAX_FILE_BYTES is 1 MiB; put the pattern at the end of a larger file.
     const big = Buffer.alloc(1024 * 1024 + 1, 0x20);
-    big.write("needle\n", 0);
+    big.write("needle at the end\n", big.length - 20);
     await writeFile(join(temp.root, "big.log"), big);
-    const ctx = context(temp.root);
-    const output = await grepTool.execute({ pattern: "needle" }, ctx);
-    assert.match(output, /skipped 1 file\(s\) over 1 MiB/);
-    assert.match(output, /big\.log/);
+    const output = await grepTool.execute({ pattern: "needle at the end" }, context(temp.root));
+    assert.match(output, /big\.log:1: .*needle at the end/);
+    assert.doesNotMatch(output, /skipped/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("grep ignores large binary files", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const big = Buffer.alloc(1024 * 1024 + 1, 0);
+    big.write("needle\n", 0);
+    await writeFile(join(temp.root, "big.bin"), big);
+    const output = await grepTool.execute({ pattern: "needle" }, context(temp.root));
+    assert.match(output, /No matches/);
   } finally {
     await temp.cleanup();
   }
@@ -145,6 +157,18 @@ test("read-only tools explain missing paths", async () => {
     await assert.rejects(() => listDirTool.execute({ path: "nope" }, ctx), /Directory not found: nope/);
     await assert.rejects(() => globTool.execute({ pattern: "*.ts", path: "nope" }, ctx), /Directory not found: nope/);
     await assert.rejects(() => grepTool.execute({ pattern: "x", path: "nope" }, ctx), /Path not found: nope/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("grep centers very long matching lines on the match", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(join(temp.root, "min.js"), `${"a".repeat(5000)}NEEDLE${"b".repeat(5000)}\n`);
+    const output = await grepTool.execute({ pattern: "NEEDLE" }, context(temp.root));
+    assert.match(output, /….*NEEDLE.*…/);
+    assert.doesNotMatch(output, /a{400}/);
   } finally {
     await temp.cleanup();
   }
