@@ -365,3 +365,8 @@ PLAN.md
 - [x] M13.64 图像输入 —— 2026-12-15：`--image`（可重复，PNG/JPEG/WebP/GIF，≤4 张、
   每张 ≤5 MiB）以 data URL 附加到用户消息，provider 在发送时转换为 OpenAI
   `image_url` content part；chat/TUI 附加到第一条消息；新增 4 个测试（共 216 个）。
+- [x] M13.65 Web 访问工具 —— 2026-12-15：新增 `fetch_url`（仅 http/https，拒绝内嵌凭据，
+  解析后校验所有地址，阻止回环/私有/链路本地/元数据地址，手动跟随最多 3 次重定向并逐跳复检，
+  2 MiB 响应上限，20s 超时，HTML 转可读文本）与 `web_search`（DuckDuckGo HTML 端点，
+  尽力而为，含结果解析）；网络访问是显式、需审批的工具，`run_command` 仍保持无网络沙箱；
+  新增 4 个测试（共 220 个）。
