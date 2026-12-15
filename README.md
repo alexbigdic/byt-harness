@@ -330,7 +330,7 @@ description: Reproduce a failing test, make the smallest fix, rerun it
 ...
 ```
 
-系统提示只包含技能名称和描述；模型在匹配任务时调用 `use_skill(name)` 加载正文。`.drafts` 目录不会被加载，草稿需要人工批准后才会生效。
+系统提示只包含技能名称和描述；模型在匹配任务时调用 `use_skill(name)` 加载正文。`.drafts` 目录不会被加载。
 
 ```bash
 byt skills list
@@ -340,15 +340,25 @@ byt skills list --json
 从重复的成功工作流生成草稿：
 
 ```bash
-byt learn --dry-run
-byt learn
+byt learn --dry-run                       # 只看候选、置信度与是否会自动批准
+byt learn                                 # 生成草稿；置信度达标时自动批准
+byt learn --auto-approve 0.5               # 自定义阈值（0-1）
+byt learn --no-auto-approve               # 全部留待人工审阅
 byt skills drafts
 byt skills diff <name>
 byt skills approve <name>
 byt skills reject <name>
 ```
 
-`learn` 只分析当前工作区的成功会话：要求正常结束、至少两次工具调用、没有明显的工具错误，并且同一归一化工具序列至少出现两次。草稿写入 `.byt/skills/.drafts`，不会进入系统提示；只有 `approve` 后才会被加载。
+`learn` 只分析当前工作区的成功会话：要求正常结束、至少两次工具调用、没有明显的工具错误，并且同一归一化工具序列至少出现两次。每个候选都有 0-1 的**置信度**：
+
+```
+confidence = (runs / (runs + 1)) × (0.6 + 0.4 × runs / successfulSessions)
+```
+
+同类流程出现次数越多、占成功会话比例越高，置信度越高（2 次为 0.67，3 次为 0.75，4 次为 0.8）。草稿写入 `.byt/skills/.drafts`；置信度达到阈值时自动移动到活动技能目录，否则保留草稿等待 `approve`。
+
+阈值优先级：`--auto-approve` > `BYT_SKILL_AUTO_APPROVE` > 配置项 `skillAutoApproveThreshold` > 默认 `0.7`；`--no-auto-approve` 可完全关闭自动批准。
 
 ## 配置
 

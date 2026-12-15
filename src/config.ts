@@ -11,6 +11,7 @@ export interface FileConfig {
   maxTotalTokens?: number;
   temperature?: number;
   contextWindow?: number;
+  skillAutoApproveThreshold?: number;
 }
 
 export interface ConfigOverrides {
@@ -22,6 +23,7 @@ export interface ConfigOverrides {
   maxTotalTokens?: number;
   temperature?: number;
   contextWindow?: number;
+  skillAutoApproveThreshold?: number;
 }
 
 export interface Config {
@@ -33,6 +35,7 @@ export interface Config {
   maxTotalTokens?: number;
   temperature?: number;
   contextWindow: number;
+  skillAutoApproveThreshold?: number;
 }
 
 export class ConfigError extends Error {
@@ -73,6 +76,7 @@ export function loadFileConfig(path: string): FileConfig {
   }
   const obj = parsed as Record<string, unknown>;
   const contextWindow = optionalNumber(obj, "contextWindow", path);
+  const skillAutoApproveThreshold = optionalNumber(obj, "skillAutoApproveThreshold", path);
   return {
     apiKey: optionalString(obj, "apiKey", path),
     baseUrl: optionalString(obj, "baseUrl", path),
@@ -82,6 +86,7 @@ export function loadFileConfig(path: string): FileConfig {
     maxTotalTokens: optionalNumber(obj, "maxTotalTokens", path),
     temperature: optionalNumber(obj, "temperature", path),
     ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(skillAutoApproveThreshold === undefined ? {} : { skillAutoApproveThreshold }),
   };
 }
 
@@ -117,6 +122,10 @@ export function resolveConfig(input: {
     parseOptionalNumber(env.BYT_CONTEXT_WINDOW, "BYT_CONTEXT_WINDOW") ??
     file.contextWindow ??
     DEFAULT_CONTEXT_WINDOW;
+  const skillAutoApproveThreshold =
+    overrides.skillAutoApproveThreshold ??
+    parseOptionalNumber(env.BYT_SKILL_AUTO_APPROVE, "BYT_SKILL_AUTO_APPROVE") ??
+    file.skillAutoApproveThreshold;
 
   assertHttpUrl(baseUrl);
   if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {

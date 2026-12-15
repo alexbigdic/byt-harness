@@ -110,14 +110,13 @@ export async function generateSkillDraft(options: {
   const start = response.indexOf("---");
   if (start < 0) throw new Error("model did not return a SKILL.md frontmatter block");
   const skill = parseSkillMarkdown(response.slice(start), "", "workspace");
-  const confidence = options.candidate.sessions.length >= 3 ? "high" : "medium";
   const raw = [
     "---",
     `name: ${skill.name}`,
     `description: ${skill.description.replace(/\s+/g, " ").trim()}`,
     "status: draft",
     `source_sessions: [${options.candidate.sessions.map((session) => session.meta.id).join(", ")}]`,
-    `confidence: ${confidence}`,
+    `confidence: ${options.candidate.confidence.toFixed(2)}`,
     "---",
     "",
     skill.instructions.trim(),

@@ -357,3 +357,8 @@ PLAN.md
   避免压缩代码/日志里看不到命中的关键字；新增 3 个测试（共 209 个）。
 - [x] M13.62 文档整理 —— 2026-12-15：README 增加「功能概览」与「相对其他 agent 的亮点与不足」
   （定性、诚实列出短板），便于快速了解项目定位。
+- [x] M13.63 技能置信度与自动批准 —— 2026-12-15：候选技能计算 0-1 置信度
+  `(runs/(runs+1)) × (0.6 + 0.4 × runs/successful)`；`learn` 在置信度达到阈值时自动
+  批准草稿，阈值可通过 `--auto-approve`、`BYT_SKILL_AUTO_APPROVE`、
+  `skillAutoApproveThreshold` 配置，`--no-auto-approve` 可关闭；`--dry-run` 显示置信度
+  与是否会批准；新增 4 个测试（共 212 个）。

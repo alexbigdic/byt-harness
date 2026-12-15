@@ -6,6 +6,7 @@ import type { ChatMessage } from "./providers/types.js";
 import type { LoadedSession } from "./session/store.js";
 import {
   analyzeSessions,
+  confidenceForCandidate,
   extractToolSequence,
   isSuccessfulSession,
 } from "./skills-learning.js";
@@ -155,4 +156,15 @@ description: Fix a failing test
   assert.match(generated.raw, /status: draft/);
   assert.match(generated.raw, /source_sessions: \[a, b\]/);
   assert.equal(provider.requests.length, 1);
+});
+
+test("candidate confidence grows with runs and shrinks with dilution", () => {
+  assert.equal(confidenceForCandidate(0, 5), 0);
+  assert.equal(confidenceForCandidate(2, 2), 0.67);
+  assert.equal(confidenceForCandidate(3, 3), 0.75);
+  assert.equal(confidenceForCandidate(4, 4), 0.8);
+  // Same evidence diluted across more successful sessions scores lower.
+  assert.ok(confidenceForCandidate(3, 9) < confidenceForCandidate(3, 3));
+  // Never above 1 even with impossible inputs.
+  assert.ok(confidenceForCandidate(10, 1) <= 1);
 });

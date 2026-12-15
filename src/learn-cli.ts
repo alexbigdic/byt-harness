@@ -11,22 +11,45 @@ import { OpenAIProvider, openCodeSessionHeaders } from "./providers/openai.js";
 import { SessionStore, type LoadedSession } from "./session/store.js";
 import { analyzeSessions } from "./skills-learning.js";
 import { generateSkillDraft } from "./skills-draft-generator.js";
-import { writeGeneratedDraft } from "./skills-drafts.js";
+import { approveDraft, writeGeneratedDraft } from "./skills-drafts.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 
-interface LearnArgs {
+export const DEFAULT_AUTO_APPROVE_THRESHOLD = 0.7;
+
+export interface LearnArgs {
   workspace: string;
   minRuns: number;
   maxCandidates: number;
   maxDrafts: number;
   dryRun: boolean;
   json: boolean;
+  autoApprove?: number;
+  noAutoApprove: boolean;
   model?: string;
   baseUrl?: string;
   apiKey?: string;
 }
 
-function parseLearnArgs(argv: string[]): LearnArgs | { help: true } | { error: string } {
+/**
+ * The threshold used to auto-approve a generated draft, or undefined when
+ * auto-approval is disabled. CLI flag > environment > config file > default.
+ */
+export function resolveAutoApproveThreshold(
+  args: Pick<LearnArgs, "autoApprove" | "noAutoApprove">,
+  env: NodeJS.ProcessEnv = process.env,
+  configValue?: number,
+): number | undefined {
+  if (args.noAutoApprove) return undefined;
+  if (args.autoApprove !== undefined) return args.autoApprove;
+  const fromEnv = env.BYT_SKILL_AUTO_APPROVE?.trim();
+  if (fromEnv) {
+    const parsed = Number(fromEnv);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) return parsed;
+  }
+  return configValue ?? DEFAULT_AUTO_APPROVE_THRESHOLD;
+}
+
+export function parseLearnArgs(argv: string[]): LearnArgs | { help: true } | { error: string } {
   const args: LearnArgs = {
     workspace: process.cwd(),
     minRuns: 2,
@@ -34,6 +57,7 @@ function parseLearnArgs(argv: string[]): LearnArgs | { help: true } | { error: s
     maxDrafts: 3,
     dryRun: false,
     json: false,
+    noAutoApprove: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
@@ -55,7 +79,15 @@ function parseLearnArgs(argv: string[]): LearnArgs | { help: true } | { error: s
       const next = value();
       if (!next || !/^\d+$/.test(next) || Number(next) < 1) return { error: "--max-drafts must be >= 1" };
       args.maxDrafts = Number(next);
-    } else if (arg === "--dry-run") args.dryRun = true;
+    } else if (arg === "--auto-approve") {
+      const next = value();
+      const parsed = next === undefined ? Number.NaN : Number(next);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+        return { error: "--auto-approve must be a number between 0 and 1" };
+      }
+      args.autoApprove = parsed;
+    } else if (arg === "--no-auto-approve") args.noAutoApprove = true;
+    else if (arg === "--dry-run") args.dryRun = true;
     else if (arg === "--json") args.json = true;
     else if (arg === "--model") {
       const next = value();
@@ -99,8 +131,9 @@ async function loadWorkspaceSessions(
 function candidateLine(candidate: {
   key: string;
   sessions: unknown[];
+  confidence: number;
 }): string {
-  return `${candidate.key}  (${candidate.sessions.length} sessions)`;
+  return `${candidate.key}  (${candidate.sessions.length} sessions, confidence ${candidate.confidence.toFixed(2)})`;
 }
 
 export async function learnMain(argv: string[]): Promise<number> {
@@ -117,6 +150,9 @@ export async function learnMain(argv: string[]): Promise<number> {
         "  --min-runs <n>       Successful sessions required (default 2)",
         "  --max-candidates <n> Candidate groups to analyze (default 20)",
         "  --max-drafts <n>     Drafts to generate per run (default 3)",
+        "  --auto-approve <n>   Auto-approve drafts with confidence >= n (0-1)",
+        `                       (default ${DEFAULT_AUTO_APPROVE_THRESHOLD}; env BYT_SKILL_AUTO_APPROVE)`,
+        "  --no-auto-approve    Keep every generated draft for manual review",
         "  --dry-run            List candidates without calling a model",
         "  --json               Machine-readable output",
         "  --model <name>       Override config model",
@@ -151,6 +187,16 @@ export async function learnMain(argv: string[]): Promise<number> {
     process.stderr.write(`byt: learn warning: ${warning}\n`);
   }
   if (parsed.dryRun || analysis.candidates.length === 0) {
+    let previewThreshold: number | undefined;
+    try {
+      previewThreshold = resolveAutoApproveThreshold(
+        parsed,
+        process.env,
+        loadConfig({}).skillAutoApproveThreshold,
+      );
+    } catch {
+      previewThreshold = resolveAutoApproveThreshold(parsed, process.env);
+    }
     if (parsed.json) {
       process.stdout.write(
         `${JSON.stringify(
@@ -158,9 +204,13 @@ export async function learnMain(argv: string[]): Promise<number> {
             workspace: workspace.root,
             considered: analysis.considered,
             successful: analysis.successful,
+            autoApproveThreshold: previewThreshold ?? null,
             candidates: analysis.candidates.map((candidate) => ({
               sequence: candidate.toolSequence,
               sessions: candidate.sessions.map((session) => session.meta.id),
+              confidence: candidate.confidence,
+              wouldAutoApprove:
+                previewThreshold !== undefined && candidate.confidence >= previewThreshold,
             })),
           },
           null,
@@ -173,7 +223,11 @@ export async function learnMain(argv: string[]): Promise<number> {
       );
     } else {
       process.stdout.write(
-        `Candidates (${analysis.considered} sessions, ${analysis.successful} successful):\n`,
+        `Candidates (${analysis.considered} sessions, ${analysis.successful} successful` +
+          (previewThreshold !== undefined
+            ? `, auto-approve at confidence >= ${previewThreshold.toFixed(2)}`
+            : ", auto-approve disabled") +
+          "):\n",
       );
       for (const candidate of analysis.candidates.slice(0, parsed.maxCandidates)) {
         process.stdout.write(`  ${candidateLine(candidate)}\n`);
@@ -199,7 +253,20 @@ export async function learnMain(argv: string[]): Promise<number> {
     apiKey: config.apiKey,
     extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
   });
-  const drafts: Array<{ name: string; path: string; sequence: string[]; sessions: string[] }> = [];
+  const autoApproveThreshold = resolveAutoApproveThreshold(
+    parsed,
+    process.env,
+    config.skillAutoApproveThreshold,
+  );
+  const drafts: Array<{
+    name: string;
+    path: string;
+    activePath?: string;
+    sequence: string[];
+    sessions: string[];
+    confidence: number;
+    autoApproved: boolean;
+  }> = [];
   for (const candidate of analysis.candidates.slice(0, parsed.maxDrafts)) {
     try {
       const generated = await generateSkillDraft({
@@ -208,11 +275,26 @@ export async function learnMain(argv: string[]): Promise<number> {
         model: config.model,
       });
       const saved = await writeGeneratedDraft(workspace.root, generated.raw, generated.skill.name);
+      let activePath: string | undefined;
+      if (autoApproveThreshold !== undefined && candidate.confidence >= autoApproveThreshold) {
+        try {
+          activePath = (await approveDraft(workspace.root, generated.skill.name)).dir;
+        } catch (error) {
+          process.stderr.write(
+            `byt: could not auto-approve ${generated.skill.name}: ${
+              error instanceof Error ? error.message : String(error)
+            }\n`,
+          );
+        }
+      }
       drafts.push({
         name: generated.skill.name,
         path: saved.path,
+        ...(activePath === undefined ? {} : { activePath }),
         sequence: candidate.toolSequence,
         sessions: candidate.sessions.map((session) => session.meta.id),
+        confidence: candidate.confidence,
+        autoApproved: activePath !== undefined,
       });
     } catch (error) {
       process.stderr.write(
@@ -223,15 +305,34 @@ export async function learnMain(argv: string[]): Promise<number> {
     }
   }
   if (parsed.json) {
-    process.stdout.write(`${JSON.stringify({ workspace: workspace.root, drafts }, null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          workspace: workspace.root,
+          autoApproveThreshold: autoApproveThreshold ?? null,
+          drafts,
+        },
+        null,
+        2,
+      )}\n`,
+    );
   } else if (drafts.length === 0) {
     process.stdout.write("No drafts were created.\n");
   } else {
     process.stdout.write(`Created ${drafts.length} draft(s):\n`);
     for (const draft of drafts) {
-      process.stdout.write(`  ${draft.path}\n`);
+      const state = draft.autoApproved
+        ? `auto-approved → ${draft.activePath}`
+        : "needs review";
+      process.stdout.write(`  ${draft.path} (confidence ${draft.confidence.toFixed(2)}, ${state})\n`);
     }
-    process.stdout.write("Review with: byt skills drafts\n");
+    const approved = drafts.filter((draft) => draft.autoApproved).length;
+    if (approved > 0) {
+      process.stdout.write(
+        `Auto-approved ${approved} skill(s) at confidence >= ${autoApproveThreshold?.toFixed(2)}.\n`,
+      );
+    }
+    if (approved < drafts.length) process.stdout.write("Review the rest with: byt skills drafts\n");
   }
   return drafts.length > 0 ? 0 : 1;
 }

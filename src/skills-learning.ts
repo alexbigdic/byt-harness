@@ -10,6 +10,8 @@ export interface LearningCandidate {
   toolSequence: string[];
   sessions: LoadedSession[];
   score: number;
+  /** 0-1 confidence that this workflow is worth turning into a skill. */
+  confidence: number;
 }
 
 export interface LearningAnalysis {
@@ -122,6 +124,7 @@ export function analyzeSessions(
       toolSequence: key.split(">"),
       sessions: group,
       score: group.length * key.split(">").length,
+      confidence: confidenceForCandidate(group.length, successful),
     });
   }
   candidates.sort((a, b) => b.score - a.score || b.sessions.length - a.sessions.length);
@@ -131,6 +134,20 @@ export function analyzeSessions(
     candidates: candidates.slice(0, maxCandidates),
     warnings,
   };
+}
+
+/**
+ * Confidence in a repeated workflow, from 0 to 1.
+ *
+ * More supporting sessions raise it (runs / (runs + 1)), and a larger share of
+ * successful sessions lowers it when the workflow is rare among them. Two runs
+ * that dominate the history score 0.67; three score 0.75; four score 0.8.
+ */
+export function confidenceForCandidate(runs: number, successful: number): number {
+  if (runs <= 0) return 0;
+  const share = successful > 0 ? Math.min(1, runs / successful) : 0;
+  const evidence = runs / (runs + 1);
+  return Math.round(evidence * (0.6 + 0.4 * share) * 100) / 100;
 }
 
 export function filterWorkspaceSessions(
