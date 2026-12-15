@@ -32,6 +32,7 @@ test("doctor reports a usable configuration", async () => {
     assert.equal(report.checks.find((c) => c.name === "api key")?.status, "ok");
     assert.equal(report.checks.find((c) => c.name === "workspace")?.status, "ok");
     assert.equal(report.checks.find((c) => c.name === "sessions")?.status, "ok");
+    assert.ok(["ok", "warn"].includes(report.checks.find((c) => c.name === "git")?.status ?? ""));
     assert.match(formatDoctorReport(report), /byt doctor/);
   } finally {
     await rm(f.root, { recursive: true, force: true });

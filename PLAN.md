@@ -384,3 +384,5 @@ PLAN.md
   references，按扩展名选择 `--lsp <ext>=<command>` 配置的服务器；位置为 1-based，
   文件与位置均校验，调用后总是 shutdown/exit。已用 clangd 实测定义跳转、悬停和诊断；
   新增 4 个测试（共 230 个）。
+- [x] M13.70 发布元数据与 doctor 检查 —— 2026-12-15：package.json 增加 repository/
+  homepage/bugs；`byt doctor` 增加 git 可用性检查。

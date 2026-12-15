@@ -98,6 +98,13 @@ export async function collectDoctorReport(options: DoctorOptions = {}): Promise<
     add("sessions", "fail", `${sessionsDir}: ${errorMessage(error)}`);
   }
 
+  const git = spawnSync("git", ["--version"], { stdio: "ignore" });
+  if (git.error || git.status !== 0) {
+    add("git", "warn", "git not found; git tools and commit workflows unavailable");
+  } else {
+    add("git", "ok", "available");
+  }
+
   const pdftotext = spawnSync("pdftotext", ["-v"], { stdio: "ignore" });
   if (pdftotext.error || pdftotext.status !== 0) {
     add("pdf", "warn", "pdftotext not found; PDF read unavailable (install poppler)");

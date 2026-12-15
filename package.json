@@ -1,6 +1,6 @@
 {
   "name": "byt-harness",
-  "version": "0.47.0",
+  "version": "0.47.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -62,5 +62,13 @@
     "mcp",
     "openai-compatible"
   ],
-  "author": "byt"
+  "author": "byt",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexbigdic/byt-harness.git"
+  },
+  "homepage": "https://github.com/alexbigdic/byt-harness#readme",
+  "bugs": {
+    "url": "https://github.com/alexbigdic/byt-harness/issues"
+  }
 }
