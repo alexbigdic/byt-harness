@@ -337,3 +337,5 @@ PLAN.md
 - [x] M13.54 命令执行加固 —— 2026-12-15：`run_command` 不再把 `BYT_API_KEY`/
   `OPENAI_API_KEY` 传给子进程（避免任意命令读到 harness 凭据）；`cwd` 不存在时返回
   `Working directory not found` 而不是 ENOENT；新增 2 个测试（共 204 个）。
+- [x] M13.55 chat 命令对齐 —— 2026-12-15：行式 chat 新增 `/resume <短 ID>`，`/sessions`
+  与 `/session` 显示短 ID 和当前工作区，与 TUI 保持一致（仍为 204 个测试，chat 为交互层）。

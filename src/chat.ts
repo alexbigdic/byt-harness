@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import type { Harness } from "./harness.js";
 import type { ChatMessage } from "./providers/types.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
-import type { SessionStore } from "./session/store.js";
+import { shortId, type SessionStore } from "./session/store.js";
 
 export interface ChatApprovalState {
   controller: AbortController;
@@ -23,6 +23,7 @@ const HELP = `commands:
   /new        start a new session
   /session    show the current session
   /sessions   list recent sessions
+  /resume <id> resume a session by id or short prefix
   /exit       leave chat (also /quit)`;
 
 /**
@@ -61,7 +62,34 @@ export async function chatMain(options: ChatOptions): Promise<number> {
       continue;
     }
     if (input === "/session") {
-      process.stderr.write(sessionId ? `session ${sessionId}\n\n` : "no persistent session\n\n");
+      process.stderr.write(
+        sessionId ? `session ${sessionId} · ${harness.model} · ${harness.workspace.root}\n\n` : "no persistent session\n\n",
+      );
+      continue;
+    }
+    if (input === "/resume" || input.startsWith("/resume ")) {
+      const query = input.slice("/resume".length).trim();
+      if (!options.sessionStore) {
+        process.stderr.write("sessions are disabled\n\n");
+        continue;
+      }
+      if (!query) {
+        process.stderr.write("usage: /resume <session-id-prefix>\n\n");
+        continue;
+      }
+      try {
+        const meta = await options.sessionStore.resolve(query);
+        const loaded = await options.sessionStore.load(meta.id);
+        sessionId = meta.id;
+        history = loaded.messages;
+        process.stderr.write(
+          `resumed ${shortId(meta.id)} · ${loaded.messages.length} messages · ${meta.title}\n\n`,
+        );
+      } catch (error) {
+        process.stderr.write(
+          `${error instanceof Error ? error.message : String(error)}\n\n`,
+        );
+      }
       continue;
     }
     if (input === "/new") {
@@ -81,7 +109,9 @@ export async function chatMain(options: ChatOptions): Promise<number> {
       if (recent.length === 0) process.stderr.write("no sessions\n\n");
       else {
         for (const session of recent) {
-          process.stderr.write(`${session.id === sessionId ? "*" : " "} ${session.id}  ${session.title}\n`);
+          process.stderr.write(
+            `${session.id === sessionId ? "*" : " "} ${shortId(session.id)}  ${session.title}\n`,
+          );
         }
         process.stderr.write("\n");
       }
