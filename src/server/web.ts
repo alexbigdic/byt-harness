@@ -24,6 +24,16 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 #previews button{position:absolute;top:-6px;right:-6px;padding:0 5px;border-radius:50%;font-size:11px;line-height:16px;height:18px;min-width:18px}
 #output img.thumb{max-height:140px;max-width:220px;border:1px solid var(--line);border-radius:6px;margin:4px 6px 4px 0;vertical-align:top}
 .composer.drop textarea{border-color:var(--accent)}
+.md{white-space:pre-wrap}
+.md h1,.md h2,.md h3,.md h4{margin:.4em 0 .2em;font-size:1.05em;line-height:1.3}
+.md p{margin:.25em 0}
+.md pre.code{background:#0d1015;border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;white-space:pre}
+.md code{background:#0d1015;border-radius:4px;padding:0 3px;font-family:ui-monospace,Menlo,monospace}
+.md pre.code code{background:none;padding:0}
+.md ul,.md ol{margin:.25em 0;padding-left:20px}
+.md blockquote{border-left:3px solid var(--line);margin:.25em 0;padding-left:8px;color:var(--muted)}
+.md a{color:var(--accent)}
+.md hr{border:0;border-top:1px solid var(--line);margin:.5em 0}
 #status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
 </style>
 </head>
@@ -86,6 +96,95 @@ async function apiFetch(url, options = {}) {
   }
   return response;
 }
+function escapeHtml(value) {
+  return String(value).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+}
+function linkify(escaped) {
+  let out = ''; let rest = escaped;
+  for (;;) {
+    const open = rest.indexOf('[');
+    if (open < 0) break;
+    const close = rest.indexOf('](', open);
+    if (close < 0) break;
+    const end = rest.indexOf(')', close + 2);
+    if (end < 0) break;
+    const label = rest.slice(open + 1, close);
+    const href = rest.slice(close + 2, end);
+    out += rest.slice(0, open);
+    out += href.startsWith('http://') || href.startsWith('https://')
+      ? '<a href="' + href + '" target="_blank" rel="noreferrer">' + label + '</a>'
+      : label + ' (' + href + ')';
+    rest = rest.slice(end + 1);
+  }
+  return out + rest;
+}
+function inline(raw) {
+  return String(raw).split('\`').map((part, index) => {
+    if (index % 2 === 1) return '<code>' + escapeHtml(part) + '</code>';
+    return part.split('**').map((chunk, bold) => {
+      const html = linkify(escapeHtml(chunk));
+      return bold % 2 === 1 ? '<strong>' + html + '</strong>' : html;
+    }).join('');
+  }).join('');
+}
+function renderMarkdown(text) {
+  const blocks = String(text).split('\\n\\n');
+  const html = [];
+  for (const block of blocks) {
+    const lines = block.split('\\n').filter((line) => line !== '');
+    if (lines.length === 0) continue;
+    if (lines[0].startsWith('\`\`\`')) {
+      const body = lines.slice(1);
+      const closed = body.length > 0 && body[body.length - 1].startsWith('\`\`\`');
+      html.push('<pre class="code"><code>' + escapeHtml((closed ? body.slice(0, -1) : body).join('\\n')) + '</code></pre>');
+      continue;
+    }
+    if (lines.every((line) => line.startsWith('- ') || line.startsWith('* '))) {
+      html.push('<ul>' + lines.map((line) => '<li>' + inline(line.slice(2)) + '</li>').join('') + '</ul>');
+      continue;
+    }
+    if (lines.every((line) => { const dot = line.indexOf('. '); return dot > 0 && /^[0-9]+$/.test(line.slice(0, dot)); })) {
+      html.push('<ol>' + lines.map((line) => '<li>' + inline(line.slice(line.indexOf('. ') + 2)) + '</li>').join('') + '</ol>');
+      continue;
+    }
+    if (lines.every((line) => line.startsWith('> '))) {
+      html.push('<blockquote>' + inline(lines.map((line) => line.slice(2)).join(' ')) + '</blockquote>');
+      continue;
+    }
+    if (lines.length === 1 && (lines[0] === '---' || lines[0] === '***')) { html.push('<hr>'); continue; }
+    let level = 0;
+    while (lines[0][level] === '#') level += 1;
+    if (level >= 1 && level <= 6 && lines[0][level] === ' ') {
+      const rest = lines.slice(1).join('\\n');
+      html.push('<h' + level + '>' + inline(lines[0].slice(level + 1)) + '</h' + level + '>');
+      if (rest !== '') html.push(renderMarkdown(rest));
+      continue;
+    }
+    html.push('<p>' + inline(lines.join(' ')) + '</p>');
+  }
+  return html.join('');
+}
+let assistantBlock = null, assistantText = '', renderTimer = null;
+function appendAssistant(text) {
+  if (!text) return;
+  if (!assistantBlock) {
+    assistantBlock = document.createElement('div');
+    assistantBlock.className = 'md';
+    out.appendChild(assistantBlock);
+  }
+  assistantText += text;
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    if (assistantBlock) assistantBlock.innerHTML = renderMarkdown(assistantText);
+    if (nearBottom()) out.scrollTop = out.scrollHeight;
+  }, 80);
+}
+function finishAssistant() {
+  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+  if (assistantBlock) assistantBlock.innerHTML = renderMarkdown(assistantText);
+  assistantBlock = null; assistantText = '';
+}
 function nearBottom() { return out.scrollHeight - out.scrollTop - out.clientHeight < 80; }
 function line(text) { const stick = nearBottom(); out.appendChild(document.createTextNode(text)); if (stick) out.scrollTop = out.scrollHeight; }
 function imageThumb(src, alt) {
@@ -122,6 +221,7 @@ async function sessions() {
 }
 async function openSession(id) {
   rememberSession(id);
+  finishAssistant();
   out.textContent = '';
   resetTokens();
   setStatus('loading session…');
@@ -135,7 +235,11 @@ async function openSession(id) {
         for (const image of m.images || []) imageThumb(image.url, 'attached image');
         line(String(m.content || '') + '\\n\\n');
       } else if (m.role === 'assistant') {
-        if (m.content) line('byt:\\n' + String(m.content) + '\\n\\n');
+        if (m.content) {
+          const block = document.createElement('div'); block.className = 'md';
+          block.innerHTML = renderMarkdown(String(m.content));
+          out.appendChild(block); out.appendChild(document.createTextNode('\\n'));
+        }
         for (const call of m.tool_calls || []) {
           line('→ ' + call.function.name + ' ' + call.function.arguments + '\\n');
         }
@@ -157,7 +261,9 @@ function handleChunk(chunk) {
   for (const l of lines) { if (l.startsWith('event:')) event = l.slice(6).trim(); else if (l.startsWith('data:')) data += l.slice(5).trim(); }
   if (!data) return;
   let value; try { value = JSON.parse(data); } catch { return; }
-  if (event === 'text_delta') line(value.text || '');
+  if (event === 'text_delta') appendAssistant(value.text || '');
+  else if (event !== 'ping') finishAssistant();
+  if (event === 'text_delta') { /* streamed into the markdown block */ }
   else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
   else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
@@ -171,6 +277,7 @@ async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
   const activeId = session || document.querySelector('#sessions li.active')?.dataset.id || null;
   if (activeId) rememberSession(activeId);
+  finishAssistant();
   const images = pendingImages.map((image) => image.dataUrl);
   $('prompt').value = '';
   line((out.textContent ? '\\n\\n' : '') + 'You:' + (images.length ? ' [' + images.length + ' image(s)]' : '') + '\\n' + prompt + '\\n\\n');

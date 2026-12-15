@@ -126,7 +126,8 @@ BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
 Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送会追加到该会话。
 输入框支持图片：点 📎 选择、直接粘贴或拖拽 PNG/JPEG/WebP/GIF（最多 4 张、每张 ≤2 MiB），
-发送前显示缩略图可删除；会话重新打开时图片也会显示。可用 Stop 取消正在运行的一轮。
+发送前显示缩略图可删除；会话重新打开时图片也会显示。助手回复以 Markdown 渲染
+（标题、列表、代码块、粗体、行内代码、安全链接），流式输出期间节流重绘。可用 Stop 取消正在运行的一轮。
 
 设置 `--token` / `BYT_SERVER_TOKEN` 后，所有 `/api/*` 都要求
 `Authorization: Bearer <token>`；Web UI 首次请求会提示输入 token 并仅保存在 sessionStorage。

@@ -35,3 +35,29 @@ test("web UI supports image attachments", () => {
   assert.match(WEB_UI, /images\.length\?\{images\}:\{\}/);
   assert.match(WEB_UI, /imageThumb\(image\.url/);
 });
+
+test("web UI renders assistant Markdown safely", () => {
+  const script = WEB_UI.match(/<script>([\s\S]*)<\/script>/)![1]!;
+  const start = script.indexOf("function escapeHtml");
+  const end = script.indexOf("function nearBottom");
+  assert.ok(start > 0 && end > start);
+  const factory = new Function(`${script.slice(start, end)}; return { renderMarkdown };`) as () => {
+    renderMarkdown(text: string): string;
+  };
+  const { renderMarkdown } = factory();
+  assert.equal(renderMarkdown("# Hi\n\n- a\n- b"), "<h1>Hi</h1><ul><li>a</li><li>b</li></ul>");
+  assert.equal(
+    renderMarkdown("**bold** and `code`"),
+    "<p><strong>bold</strong> and <code>code</code></p>",
+  );
+  assert.equal(
+    renderMarkdown("```js\nconst x = 1 < 2;\n```"),
+    '<pre class="code"><code>const x = 1 &lt; 2;</code></pre>',
+  );
+  assert.equal(renderMarkdown("[x](javascript:alert(1))"), "<p>x (javascript:alert(1))</p>");
+  assert.equal(
+    renderMarkdown("[docs](https://example.com/a)"),
+    '<p><a href="https://example.com/a" target="_blank" rel="noreferrer">docs</a></p>',
+  );
+  assert.equal(renderMarkdown("hello world"), "<p>hello world</p>");
+});
