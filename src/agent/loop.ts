@@ -4,6 +4,7 @@ import { compactMessages } from "../context/compact.js";
 import { estimateToolTokens } from "../context/tokens.js";
 import type { PermissionDecision, PermissionGate } from "../permissions.js";
 import type { ChatMessage, ImageInput, Provider, ToolCall, Usage } from "../providers/types.js";
+import type { LspServerCommand } from "../lsp/servers.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
 import type { TraceSink } from "../trace.js";
@@ -35,6 +36,8 @@ export interface AgentRunOptions {
   onMessage?: (message: ChatMessage) => void | Promise<void>;
   /** Enables the subagent tool when supplied. */
   runSubagent?: ToolContext["runSubagent"];
+  /** Language servers available to the lsp tool. */
+  lspServers?: Record<string, LspServerCommand>;
   /** Directory for spilling oversized tool results so the model can page them. */
   artifactDir?: string;
 }

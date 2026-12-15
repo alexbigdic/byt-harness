@@ -38,6 +38,7 @@ import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 import { loadImageInputs } from "./images.js";
+import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
 
 async function main(argv: string[]): Promise<number> {
@@ -169,6 +170,14 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
+  let lspServers;
+  try {
+    lspServers = parseLspServers(parsed.lsp);
+  } catch (error) {
+    process.stderr.write(`byt: ${messageOf(error)}\n`);
+    return 2;
+  }
+
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({
@@ -249,6 +258,7 @@ async function main(argv: string[]): Promise<number> {
       permission: gate,
       systemPrompt,
       sessionStore: sessionStore ?? null,
+      lspServers,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       maxTurns: parsed.maxTurns,
       maxTokens: config.maxTokens,
@@ -283,6 +293,7 @@ async function main(argv: string[]): Promise<number> {
       permission: gate,
       systemPrompt,
       sessionStore: sessionStore ?? null,
+      lspServers,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       maxTurns: parsed.maxTurns,
       maxTokens: config.maxTokens,
@@ -371,6 +382,7 @@ async function main(argv: string[]): Promise<number> {
       trace,
       history,
       artifactDir,
+      lspServers,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       onMessage: activeSession
         ? async (message) => {

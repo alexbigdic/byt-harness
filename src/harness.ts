@@ -16,6 +16,7 @@ import { createDefaultRegistry } from "./tools/index.js";
 import type { Skill } from "./skills.js";
 import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
+import type { LspServerCommand } from "./lsp/servers.js";
 import { Workspace } from "./workspace.js";
 
 export interface HarnessOptions {
@@ -38,6 +39,8 @@ export interface HarnessOptions {
   skills?: Skill[];
   /** A store enables `sessionId` persistence. Library default: no persistence. */
   sessionStore?: SessionStore | null;
+  /** Language servers by file extension for the lsp tool. */
+  lspServers?: Record<string, LspServerCommand>;
   /** Optional directory for spilling oversized tool results. */
   artifactDir?: string;
 }
@@ -76,6 +79,7 @@ export class Harness {
   readonly gate: PermissionGate;
   readonly systemPrompt: string;
   readonly sessionStore: SessionStore | null;
+  readonly lspServers?: Record<string, LspServerCommand>;
   readonly artifactDir?: string;
   readonly contextWindow: number;
   readonly maxTurns: number;
@@ -103,6 +107,7 @@ export class Harness {
         ? options.permission
         : new PermissionGate(options.permission ?? { mode: "read-only" });
     this.sessionStore = options.sessionStore ?? null;
+    this.lspServers = options.lspServers;
     this.artifactDir = options.artifactDir;
     this.contextWindow = options.contextWindow ?? 128_000;
     this.maxTurns = options.maxTurns ?? 50;

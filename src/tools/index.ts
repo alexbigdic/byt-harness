@@ -11,6 +11,7 @@ import { readToolOutputTool } from "./artifact.js";
 import { createUseSkillTool, type Skill } from "../skills.js";
 import { fetchUrlTool, webSearchTool } from "./web.js";
 import { gitChangeTool, gitInfoTool } from "./git.js";
+import { lspTool } from "./lsp.js";
 
 export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
   const tools = [
@@ -31,6 +32,7 @@ export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
     webSearchTool,
     gitInfoTool,
     gitChangeTool,
+    lspTool,
   ];
   if (skills.length > 0) tools.push(createUseSkillTool(skills));
   return new ToolRegistry(tools);

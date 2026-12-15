@@ -32,6 +32,7 @@ Options:
       --yolo               Allow every tool without asking
       --allow <pattern>    Auto-allow a tool/permission key (repeatable)
       --plugin <path>      Load a tool plugin module (repeatable)
+      --lsp <ext=cmd>      Enable a language server for an extension (repeatable)
       --mcp <name=cmd>     Start an MCP stdio server (repeatable)
       --mcp-config <file>  JSON file with an "mcpServers" object
       --max-turns <n>      Maximum model turns (default 50)
@@ -78,6 +79,7 @@ export interface RunArgs {
   json: boolean;
   tui: boolean;
   plugins: string[];
+  lsp: string[];
   mcp: string[];
   mcpConfig?: string;
   noSandbox: boolean;
@@ -109,6 +111,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let json = false;
   let tui = false;
   const plugins: string[] = [];
+  const lsp: string[] = [];
   const mcp: string[] = [];
   let mcpConfig: string | undefined;
   let noSandbox = false;
@@ -308,6 +311,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
         plugins.push(value);
         break;
       }
+      case "--lsp": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--lsp must not be empty" };
+        lsp.push(value);
+        break;
+      }
       case "--mcp": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -366,6 +376,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     json,
     tui,
     plugins,
+    lsp,
     mcp,
     mcpConfig,
     noSandbox,

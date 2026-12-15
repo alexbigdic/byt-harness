@@ -379,3 +379,8 @@ PLAN.md
   Excel 单位）并支持每表 `column_widths` 覆盖；`write_docx` 的段落/标题支持
   `align`（left/center/right/justify）与 `page_break` 块。已用 openpyxl 与 python-docx
   验证生成文件可被真实解析器正确读取；新增 2 个测试（共 226 个）。
+- [x] M13.69 LSP 工具 —— 2026-12-15：自研最小 LSP client（stdio JSON-RPC、Content-Length
+  分帧、请求超时、诊断通知、消息/超时上限），`lsp` 工具支持 diagnostics/definition/hover/
+  references，按扩展名选择 `--lsp <ext>=<command>` 配置的服务器；位置为 1-based，
+  文件与位置均校验，调用后总是 shutdown/exit。已用 clangd 实测定义跳转、悬停和诊断；
+  新增 4 个测试（共 230 个）。

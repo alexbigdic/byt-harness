@@ -33,7 +33,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 不足：
 
 - 图像输入仅支持命令行 `--image`（Web UI 暂无上传）；Web 访问仅通过显式工具（`fetch_url` / `web_search`，需审批且受 SSRF 防护），`run_command` 仍默认无网络，`web_search` 依赖 DuckDuckGo 可达性。
-- 无 LSP/IDE 集成；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排仅限 `subagent`。
+- LSP 通过 `--lsp <ext>=<command>` 接入（如 clangd、rust-analyzer），暂无 IDE 插件；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排为 `subagent`（可并行 2-4 个）。
 - Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
 
 ## 开发
@@ -267,11 +267,17 @@ pnpm byt --image screenshot.png --image chart.jpg "这两个图说明了什么�
 图片以 data URL 形式作为 OpenAI 风格 `image_url` content part 发送；在 chat/TUI 模式下
 会附加到第一条消息。图像内容会随会话写入本地 transcript。
 
+接入语言服务器（`lsp` 工具提供 diagnostics/definition/hover/references）：
+
+```bash
+pnpm byt --lsp cpp=clangd --lsp rs=rust-analyzer "修复 main.cpp 的编译错误"
+```
+
 ## 工具与权限
 
 内置工具：`read_file`、`write_file`、`write_docx`、`write_xlsx`、`write_pptx`、
 `edit_file`、`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`、
-`read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`。
+`read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`、`lsp`。
 普通文件路径都被限制在工作区内（含 symlink 解析）；`read_tool_output` 只能读取当前会话的
 artifact 目录。`write_docx` 用纯文本生成简单 Word
 （每行一个段落）；`write_xlsx` 用行/列数据生成单工作表 Excel，字符串按字面写入，
