@@ -347,3 +347,6 @@ PLAN.md
 - [x] M13.58 大文件分段读取 —— 2026-12-15：`read_file` 对超过 2 MiB 的文本文件不再直接拒绝，
   而是用 readline 流式读取请求的行窗口（offset/limit），只保留需要的行；二进制文件仍在
   读取前拒绝；新增 2 个测试（共 207 个）。
+- [x] M13.59 Office 审计评测 —— 2026-12-15：新增 `office-audit`（用 grep --include_office
+  在 DOCX 合同里找 termination，读 XLSX `Rates` 表取 North 费率，写出精确 JSON）；
+  参考解通过，DeepSeek 4 turns / 19,507 tokens 通过；共 35 个任务。
