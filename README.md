@@ -6,6 +6,36 @@
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
+## 功能概览
+
+- **运行形态**：CLI（`-p`/`--json`/行式 chat）、全屏 TUI（`--tui`）、HTTP 服务 + Web UI、
+  MCP client 与 MCP server、可嵌入库（`Harness`）、工具插件。
+- **模型**：任意 OpenAI-compatible 端点；流式、取消、轮数/token 预算；429/5xx 退避重试。
+- **上下文**：自动压缩、大输出落盘分页、读取缓存、`AGENTS.md`/`CLAUDE.md` 项目指令。
+- **工具**：读写编辑、glob/grep（可搜 Office/PDF、跨工作表、大文件流式）、命令执行、
+  `todo_write`、`subagent`、`use_skill`、`read_tool_output`；Office 读写
+  （DOCX/XLSX/PPTX）与 PDF 文本提取。
+- **会话**：持久化、`--continue`、`--resume`（短 ID 前缀）、`byt sessions`、
+  `byt export`（Markdown）、trace/replay。
+- **安全**：权限模式（read-only/plan/ask/allowlist/yolo）、工作区 jail、命令 denylist、
+  macOS seatbelt / Linux bwrap 沙箱。
+- **工程化**：35 个评测任务（可并行）、`byt doctor`、`byt init`、209 个测试。
+
+### 相对其他 agent 的亮点与不足
+
+亮点（定性比较）：
+
+- 办公文档读写与搜索是内置能力，而不是让模型自己写脚本。
+- 同一套 harness 覆盖 CLI/TUI/Web/MCP/库多种形态。
+- 技能可从自己的会话历史提炼，但必须人工 `approve` 才生效。
+- 自带可并行、可回归的评测体系与安全默认（沙箱 + 权限门 + 不向命令泄漏 API key）。
+
+不足：
+
+- 无多模态（图像）输入，无 Web 搜索/抓取（沙箱默认无网络）。
+- 无 LSP/IDE 集成，无专门的 git 工具流，多 agent 编排仅限 `subagent`。
+- Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
+
 ## 开发
 
 ```bash
