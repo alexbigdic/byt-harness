@@ -350,3 +350,5 @@ PLAN.md
 - [x] M13.59 Office 审计评测 —— 2026-12-15：新增 `office-audit`（用 grep --include_office
   在 DOCX 合同里找 termination，读 XLSX `Rates` 表取 North 费率，写出精确 JSON）；
   参考解通过，DeepSeek 4 turns / 19,507 tokens 通过；共 35 个任务。
+- [x] M13.60 35 任务全量回归 —— 2026-12-15：新增大文件分段读取、CRLF 编辑、office-audit
+  后全量 35/35 通过，909,981 tokens / 156.8s（`-j 3`）；基线同步。
