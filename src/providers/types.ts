@@ -9,9 +9,17 @@ export interface ToolCall {
   };
 }
 
+export interface ImageInput {
+  /** HTTP(S) URL or a data: URL such as data:image/png;base64,... */
+  url: string;
+  detail?: "auto" | "low" | "high";
+}
+
 export interface ChatMessage {
   role: Role;
   content?: string | null;
+  /** Image attachments for user messages (sent as OpenAI-style content parts). */
+  images?: ImageInput[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;

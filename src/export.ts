@@ -49,7 +49,10 @@ export function renderSessionMarkdown(
       continue;
     }
     if (message.role === "user") {
-      lines.push("## You", "", message.content ?? "", "");
+      const images = message.images?.length
+        ? `\n\n[${message.images.length} image(s) attached]`
+        : "";
+      lines.push("## You", "", `${message.content ?? ""}${images}`, "");
       continue;
     }
     if (message.role === "assistant") {

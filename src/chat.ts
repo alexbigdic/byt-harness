@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Harness } from "./harness.js";
-import type { ChatMessage } from "./providers/types.js";
+import type { ChatMessage, ImageInput } from "./providers/types.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import { shortId, type SessionStore } from "./session/store.js";
 
@@ -12,6 +12,7 @@ export interface ChatApprovalState {
 
 export interface ChatOptions {
   harness: Harness;
+  images?: ImageInput[];
   sessionId?: string;
   history?: ChatMessage[];
   sessionStore?: SessionStore | null;
@@ -32,6 +33,7 @@ const HELP = `commands:
  * one response, the same tools and approvals as a normal run.
  */
 export async function chatMain(options: ChatOptions): Promise<number> {
+  let images = options.images;
   const { harness } = options;
   let sessionId = options.sessionId;
   let history = options.history ?? [];
@@ -130,10 +132,13 @@ export async function chatMain(options: ChatOptions): Promise<number> {
     let endsWithNewline = true;
     running = true;
     try {
+      const pendingImages = images;
+      images = undefined;
       for await (const event of harness.stream(input, {
         sessionId,
         history: sessionId ? undefined : history,
         signal: controller.signal,
+        ...(pendingImages ? { images: pendingImages } : {}),
       })) {
         switch (event.type) {
           case "text_delta":

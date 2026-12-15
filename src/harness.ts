@@ -4,6 +4,7 @@ import { buildSystemPrompt } from "./agent/prompt.js";
 import { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
 import type {
   ChatMessage,
+  ImageInput,
   Provider,
   Usage,
 } from "./providers/types.js";
@@ -43,6 +44,8 @@ export interface HarnessOptions {
 
 export interface HarnessRunOptions {
   history?: ChatMessage[];
+  /** Images attached to this prompt. */
+  images?: ImageInput[];
   sessionId?: string;
   signal?: AbortSignal;
   maxTurns?: number;
@@ -202,6 +205,7 @@ export class Harness {
       model: this.model,
       systemPrompt: this.systemPrompt,
       userMessage: prompt,
+      userImages: options.images,
       registry: this.registry,
       gate: this.gate,
       workspace: this.workspace,

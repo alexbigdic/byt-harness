@@ -1,4 +1,5 @@
 import type {
+  ChatMessage,
   ChatRequest,
   Provider,
   StreamEvent,
@@ -211,7 +212,7 @@ export class OpenAIProvider implements Provider {
 
     const body: Record<string, unknown> = {
       model: request.model,
-      messages: request.messages,
+      messages: request.messages.map(toWireMessage),
       stream: true,
     };
     if (request.tools && request.tools.length > 0) body.tools = request.tools;
@@ -226,6 +227,30 @@ export class OpenAIProvider implements Provider {
       signal: request.signal,
     });
   }
+}
+
+/**
+ * OpenAI-compatible APIs only accept images as content parts on user
+ * messages, so a message carrying `images` is rewritten at the wire boundary.
+ * The internal ChatMessage shape stays text-only everywhere else.
+ */
+export function toWireMessage(message: ChatMessage): Record<string, unknown> {
+  if (!message.images || message.images.length === 0) {
+    const { images: _images, ...rest } = message;
+    return rest as Record<string, unknown>;
+  }
+  const parts: Array<Record<string, unknown>> = [];
+  if (typeof message.content === "string" && message.content !== "") {
+    parts.push({ type: "text", text: message.content });
+  }
+  for (const image of message.images) {
+    parts.push({
+      type: "image_url",
+      image_url: image.detail ? { url: image.url, detail: image.detail } : { url: image.url },
+    });
+  }
+  const { images: _images, content: _content, ...rest } = message;
+  return { ...rest, content: parts };
 }
 
 interface OpenAIChunk {

@@ -362,3 +362,6 @@ PLAN.md
   批准草稿，阈值可通过 `--auto-approve`、`BYT_SKILL_AUTO_APPROVE`、
   `skillAutoApproveThreshold` 配置，`--no-auto-approve` 可关闭；`--dry-run` 显示置信度
   与是否会批准；新增 4 个测试（共 212 个）。
+- [x] M13.64 图像输入 —— 2026-12-15：`--image`（可重复，PNG/JPEG/WebP/GIF，≤4 张、
+  每张 ≤5 MiB）以 data URL 附加到用户消息，provider 在发送时转换为 OpenAI
+  `image_url` content part；chat/TUI 附加到第一条消息；新增 4 个测试（共 216 个）。

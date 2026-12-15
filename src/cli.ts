@@ -37,6 +37,7 @@ import { mcpServeMain } from "./mcp/cli.js";
 import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
+import { loadImageInputs } from "./images.js";
 import { readVersion } from "./version.js";
 
 async function main(argv: string[]): Promise<number> {
@@ -160,6 +161,14 @@ async function main(argv: string[]): Promise<number> {
   const artifactDir =
     sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
+  let userImages;
+  try {
+    userImages = await loadImageInputs(parsed.images);
+  } catch (error) {
+    process.stderr.write(`byt: ${messageOf(error)}\n`);
+    return 2;
+  }
+
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = new OpenAIProvider({
@@ -251,6 +260,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       return await runTui({
         harness: tuiHarness,
+        images: userImages,
         sessionId,
         history,
         sessionStore: sessionStore ?? null,
@@ -284,6 +294,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       return await chatMain({
         harness: chatHarness,
+        images: userImages,
         sessionId,
         history,
         sessionStore: sessionStore ?? null,
@@ -348,6 +359,7 @@ async function main(argv: string[]): Promise<number> {
       model: config.model,
       systemPrompt,
       userMessage: prompt ?? "",
+      userImages,
       registry,
       gate,
       workspace,

@@ -32,7 +32,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 不足：
 
-- 无多模态（图像）输入，无 Web 搜索/抓取（沙箱默认无网络）。
+- 图像输入仅支持命令行 `--image`（Web UI 暂无上传）；无 Web 搜索/抓取（沙箱默认无网络）。
 - 无 LSP/IDE 集成，无专门的 git 工具流，多 agent 编排仅限 `subagent`。
 - Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
 
@@ -256,6 +256,15 @@ pnpm byt --base-url http://127.0.0.1:8080/v1 --model local "hi"
 ```bash
 echo "say hi" | pnpm byt
 ```
+
+附带图片（需要支持视觉输入的模型；PNG/JPEG/WebP/GIF，最多 4 张，每张 ≤5 MiB）：
+
+```bash
+pnpm byt --image screenshot.png --image chart.jpg "这两个图说明了什么？"
+```
+
+图片以 data URL 形式作为 OpenAI 风格 `image_url` content part 发送；在 chat/TUI 模式下
+会附加到第一条消息。图像内容会随会话写入本地 transcript。
 
 ## 工具与权限
 

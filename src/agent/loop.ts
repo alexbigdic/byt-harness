@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { compactMessages } from "../context/compact.js";
 import { estimateToolTokens } from "../context/tokens.js";
 import type { PermissionDecision, PermissionGate } from "../permissions.js";
-import type { ChatMessage, Provider, ToolCall, Usage } from "../providers/types.js";
+import type { ChatMessage, ImageInput, Provider, ToolCall, Usage } from "../providers/types.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
 import type { TraceSink } from "../trace.js";
@@ -14,6 +14,8 @@ export interface AgentRunOptions {
   model: string;
   systemPrompt: string;
   userMessage: string;
+  /** Images attached to the first user message. */
+  userImages?: ImageInput[];
   registry: ToolRegistry;
   gate: PermissionGate;
   workspace: Workspace;
@@ -70,10 +72,12 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   const todos: TodoStore = { items: [] };
   const maxTurns = options.maxTurns ?? 50;
   let totalTokens = 0;
+  const firstUser: ChatMessage = { role: "user", content: options.userMessage };
+  if (options.userImages && options.userImages.length > 0) firstUser.images = options.userImages;
   const messages: ChatMessage[] = [
     { role: "system", content: options.systemPrompt },
     ...(options.history ?? []),
-    { role: "user", content: options.userMessage },
+    firstUser,
   ];
   const definitions = options.registry.definitions();
   const toolTokens = estimateToolTokens(definitions);

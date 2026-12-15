@@ -23,6 +23,7 @@ Options:
       --base-url <url>     OpenAI-compatible API base URL
       --api-key <key>      API key (prefer BYT_API_KEY)
       --system <text>      System prompt
+      --image <path>       Attach an image (PNG/JPEG/WebP/GIF, repeatable)
       --max-tokens <n>     Maximum output tokens
       --temperature <n>    Sampling temperature, 0-2
   -C, --workspace <dir>    Workspace root (default: current directory)
@@ -66,6 +67,7 @@ export interface RunArgs {
   workspace?: string;
   permissionMode?: PermissionMode;
   allow: string[];
+  images: string[];
   maxTurns?: number;
   maxTotalTokens?: number;
   trace?: string;
@@ -92,6 +94,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const overrides: ConfigOverrides = {};
   const positionals: string[] = [];
   const allow: string[] = [];
+  const images: string[] = [];
   let print = false;
   let workspace: string | undefined;
   let permissionMode: PermissionMode | undefined;
@@ -225,6 +228,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
         allow.push(value);
         break;
       }
+      case "--image": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value.trim() === "") return { kind: "error", message: "--image must not be empty" };
+        images.push(value);
+        break;
+      }
       case "--max-turns": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -345,6 +355,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     workspace,
     permissionMode,
     allow,
+    images,
     maxTurns,
     maxTotalTokens,
     trace,

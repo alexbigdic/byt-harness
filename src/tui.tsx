@@ -3,7 +3,7 @@ import { Box, Text, render, useApp, useInput, useStdout } from "ink";
 import type { AgentEvent } from "./agent/loop.js";
 import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
-import type { ChatMessage, Usage } from "./providers/types.js";
+import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -17,6 +17,7 @@ import {
 
 export interface TuiOptions {
   harness: Harness;
+  images?: ImageInput[];
   sessionId?: string;
   history: ChatMessage[];
   sessionStore: SessionStore | null;
@@ -45,6 +46,7 @@ export async function runTui(options: TuiOptions): Promise<number> {
 
 function TuiApp({
   harness,
+  images: initialImages,
   sessionId: initialSessionId,
   history: initialHistory,
   sessionStore,
@@ -80,6 +82,7 @@ function TuiApp({
   const inputHistory = useRef<string[]>([]);
   const historyIndex = useRef(0);
   const startedRef = useRef(false);
+  const imagesRef = useRef(initialImages);
 
   useEffect(() => {
     if (!out.isTTY) return;
@@ -164,8 +167,11 @@ function TuiApp({
     let failed = false;
 
     try {
+      const pendingImages = imagesRef.current;
+      imagesRef.current = undefined;
       for await (const event of harness.stream(prompt, {
         signal: controller.signal,
+        ...(pendingImages ? { images: pendingImages } : {}),
         ...(sessionRef.current
           ? { sessionId: sessionRef.current }
           : { history: messagesRef.current }),

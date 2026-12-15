@@ -280,3 +280,42 @@ test("retries a network failure before any stream output", async () => {
   );
   assert.equal(calls, 2);
 });
+
+test("sends image attachments as OpenAI content parts", async () => {
+  const server = await startMockServer((_request, response) => {
+    sse(response, [JSON.stringify({ choices: [{ delta: { content: "seen" } }] })]);
+  });
+  try {
+    const provider = new OpenAIProvider({ baseUrl: server.url });
+    const events: StreamEvent[] = [];
+    for await (const event of provider.stream({
+      model: "vision-model",
+      messages: [
+        { role: "system", content: "be brief" },
+        {
+          role: "user",
+          content: "what is this?",
+          images: [
+            { url: "data:image/png;base64,AAAA" },
+            { url: "https://example.test/cat.jpg", detail: "low" },
+          ],
+        },
+      ],
+    })) {
+      events.push(event);
+    }
+    const messages = server.requests[0]!.body.messages as Array<Record<string, unknown>>;
+    assert.deepEqual(messages[0], { role: "system", content: "be brief" });
+    assert.deepEqual(messages[1], {
+      role: "user",
+      content: [
+        { type: "text", text: "what is this?" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+        { type: "image_url", image_url: { url: "https://example.test/cat.jpg", detail: "low" } },
+      ],
+    });
+    assert.ok(events.some((event) => event.type === "text_delta"));
+  } finally {
+    await server.close();
+  }
+});

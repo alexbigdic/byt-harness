@@ -205,3 +205,12 @@ test("parses repeatable MCP servers and a config path", () => {
     assert.equal(parsed.mcpConfig, "mcp.json");
   }
 });
+
+
+test("collects repeatable --image flags", () => {
+  const parsed = parseArgs(["--image", "a.png", "--image", "b.jpg", "describe"]);
+  assert.equal(parsed.kind, "run");
+  if (parsed.kind !== "run") return;
+  assert.deepEqual(parsed.images, ["a.png", "b.jpg"]);
+  assert.equal(parseArgs(["--image"]).kind, "error");
+});
