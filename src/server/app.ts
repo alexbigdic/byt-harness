@@ -1,9 +1,15 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
+import type { ImageInput } from "../providers/types.js";
 import { renderSessionMarkdown } from "../export.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
 import { WEB_UI } from "./web.js";
+
+export const MAX_RUN_IMAGES = 4;
+export const MAX_RUN_IMAGE_BYTES = 2 * 1024 * 1024;
+const RUN_BODY_LIMIT = 16 * 1024 * 1024;
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
 
 export interface BytServerOptions {
   harness: Harness;
@@ -150,7 +156,7 @@ async function runStream(
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
-    body = await readJson(request, options.maxBodyBytes);
+    body = await readJson(request, options.maxBodyBytes ?? RUN_BODY_LIMIT);
   } catch (error) {
     sendJson(response, 400, { error: messageOf(error) });
     return;
@@ -158,6 +164,13 @@ async function runStream(
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) {
     sendJson(response, 400, { error: "prompt is required" });
+    return;
+  }
+  let images: ImageInput[];
+  try {
+    images = parseRunImages(body.images);
+  } catch (error) {
+    sendJson(response, 400, { error: messageOf(error) });
     return;
   }
   const requestedSession =
@@ -220,6 +233,7 @@ async function runStream(
     for await (const event of options.harness.stream(prompt, {
       sessionId,
       signal: controller.signal,
+      ...(images.length > 0 ? { images } : {}),
     })) {
       if (response.writableEnded) break;
       if (event.type === "done") {
@@ -237,6 +251,30 @@ async function runStream(
     if (sessionId !== undefined) activeSessions.delete(sessionId);
     if (!response.writableEnded) response.end();
   }
+}
+
+/** Validate image data URLs from a web request; only inline raster formats are accepted. */
+export function parseRunImages(value: unknown): ImageInput[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("images must be an array");
+  if (value.length > MAX_RUN_IMAGES) {
+    throw new Error(`at most ${MAX_RUN_IMAGES} images are supported`);
+  }
+  return value.map((item, index) => {
+    if (typeof item !== "string") throw new Error(`images[${index}] must be a data URL string`);
+    const match = IMAGE_DATA_URL.exec(item);
+    if (!match) {
+      throw new Error(`images[${index}] must be a png, jpeg, webp or gif data URL`);
+    }
+    const bytes = Buffer.byteLength(match[2]!, "base64");
+    if (bytes === 0) throw new Error(`images[${index}] is empty`);
+    if (bytes > MAX_RUN_IMAGE_BYTES) {
+      throw new Error(
+        `images[${index}] is too large (${bytes} bytes; max ${MAX_RUN_IMAGE_BYTES})`,
+      );
+    }
+    return { url: item };
+  });
 }
 
 function writeEvent(response: ServerResponse, event: string, data: unknown): void {

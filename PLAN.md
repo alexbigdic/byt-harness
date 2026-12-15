@@ -388,3 +388,9 @@ PLAN.md
   homepage/bugs；`byt doctor` 增加 git 可用性检查。
 - [x] M13.71 补足能力后的全量回归 —— 2026-12-15：图像、Web、git、LSP、并行 subagent、
   表格列宽/对齐/分页后 35/35 通过，1,310,676 tokens / 195.7s（`-j 3`）；基线同步。
+- [x] M13.72 Web UI 图像输入与完善 —— 2026-12-15：Web UI 支持选择/粘贴/拖拽图片
+  （≤4 张、每张 ≤2 MiB），缩略图预览与删除，随 `/api/run` 发送；服务端校验 data URL
+  （仅 png/jpeg/webp/gif、大小与数量），`/api/run` 请求体上限 16 MiB；会话重开时显示
+  图片；`context_compact` 事件可见；输出仅在接近底部时自动滚动。已用 headless Chrome
+  实测：预览 1 张、真实模型看图回答、发送后清空、重开会话仍显示缩略图；新增 2 个测试
+  （共 231 个）。

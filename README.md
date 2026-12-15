@@ -32,7 +32,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 不足：
 
-- 图像输入仅支持命令行 `--image`（Web UI 暂无上传）；Web 访问仅通过显式工具（`fetch_url` / `web_search`，需审批且受 SSRF 防护），`run_command` 仍默认无网络，`web_search` 依赖 DuckDuckGo 可达性。
+- 图像输入支持命令行 `--image` 与 Web UI 的粘贴/拖拽/选择；Web 访问仅通过显式工具（`fetch_url` / `web_search`，需审批且受 SSRF 防护），`run_command` 仍默认无网络，`web_search` 依赖 DuckDuckGo 可达性。
 - LSP 通过 `--lsp <ext>=<command>` 接入（如 clangd、rust-analyzer），暂无 IDE 插件；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排为 `subagent`（可并行 2-4 个）。
 - Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
 
@@ -125,6 +125,8 @@ BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
 
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
 Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送会追加到该会话。
+输入框支持图片：点 📎 选择、直接粘贴或拖拽 PNG/JPEG/WebP/GIF（最多 4 张、每张 ≤2 MiB），
+发送前显示缩略图可删除；会话重新打开时图片也会显示。可用 Stop 取消正在运行的一轮。
 
 设置 `--token` / `BYT_SERVER_TOKEN` 后，所有 `/api/*` 都要求
 `Authorization: Bearer <token>`；Web UI 首次请求会提示输入 token 并仅保存在 sessionStorage。

@@ -14,10 +14,24 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   assert.match(WEB_UI, /async function boot/);
   assert.match(WEB_UI, /id="export"/);
   assert.match(WEB_UI, /\/export/);
-  assert.match(WEB_UI, /out\.textContent \+= \(out\.textContent/);
+  assert.match(WEB_UI, /line\(\(out\.textContent \? /);
   assert.match(WEB_UI, /id="tokens"/);
   assert.match(WEB_UI, /event === 'usage'/);
   assert.match(WEB_UI, /function shortTitle/);
   assert.match(WEB_UI, /function when/);
   assert.doesNotMatch(WEB_UI, /JSON\.stringify\(\{prompt,session\}\)/);
+});
+
+test("web UI supports image attachments", () => {
+  assert.match(WEB_UI, /id="files"[^>]*type="file"[^>]*accept="image\/png,image\/jpeg,image\/webp,image\/gif"/);
+  assert.match(WEB_UI, /id="previews"/);
+  assert.match(WEB_UI, /id="attach"/);
+  assert.match(WEB_UI, /function addFiles\(files\)/);
+  assert.match(WEB_UI, /function renderPreviews\(\)/);
+  assert.match(WEB_UI, /readAsDataURL/);
+  assert.match(WEB_UI, /MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 \* 1024 \* 1024/);
+  assert.match(WEB_UI, /addEventListener\('paste'/);
+  assert.match(WEB_UI, /addEventListener\('drop'/);
+  assert.match(WEB_UI, /images\.length\?\{images\}:\{\}/);
+  assert.match(WEB_UI, /imageThumb\(image\.url/);
 });

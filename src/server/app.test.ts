@@ -308,3 +308,66 @@ test("HTTP export endpoint returns downloadable Markdown", async () => {
     await sessions.cleanup();
   }
 });
+
+const TINY_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==";
+
+test("HTTP run forwards image data URLs and rejects invalid images", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [
+        { type: "text_delta", text: "seen" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: null,
+    });
+    const server = createBytServer({ harness, sessionStore: null });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const run = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "what is this?", images: [TINY_PNG] }),
+    });
+    assert.equal(run.status, 200);
+    await run.text();
+    assert.deepEqual(provider.requests[0]?.messages[1]?.images, [{ url: TINY_PNG }]);
+
+    for (const images of [
+      ["http://example.com/cat.png"],
+      [TINY_PNG, TINY_PNG, TINY_PNG, TINY_PNG, TINY_PNG],
+      ["data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="],
+    ]) {
+      const bad = await fetch(`${base}/api/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt: "x", images }),
+      });
+      assert.equal(bad.status, 400, JSON.stringify(images).slice(0, 60));
+    }
+
+    const tooLarge = `data:image/png;base64,${Buffer.alloc(2 * 1024 * 1024 + 1).toString("base64")}`;
+    const oversized = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "x", images: [tooLarge] }),
+    });
+    assert.equal(oversized.status, 400);
+    assert.match(await oversized.text(), /too large/);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+  }
+});

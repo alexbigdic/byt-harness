@@ -18,19 +18,26 @@ section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
 .row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
 button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
+#previews{display:flex;flex-wrap:wrap;gap:8px}#previews:empty{display:none}
+#previews .thumb{position:relative}
+#previews img{height:64px;border:1px solid var(--line);border-radius:6px;display:block}
+#previews button{position:absolute;top:-6px;right:-6px;padding:0 5px;border-radius:50%;font-size:11px;line-height:16px;height:18px;min-width:18px}
+#output img.thumb{max-height:140px;max-width:220px;border:1px solid var(--line);border-radius:6px;margin:4px 6px 4px 0;vertical-align:top}
+.composer.drop textarea{border-color:var(--accent)}
 #status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.38.2</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
+<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.48.0</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
 <pre id="output"></pre>
-<div class="composer">
+<div class="composer" id="composer">
+<div id="previews"></div>
 <textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
-<div class="hint">Enter 发送 · Shift+Enter 换行</div>
-<div class="row"><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
+<div class="hint">Enter 发送 · Shift+Enter 换行 · 可粘贴或拖拽图片</div>
+<div class="row"><button id="attach" title="Attach images">📎</button><input id="files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
 </div>
 </section>
 </main>
@@ -39,6 +46,29 @@ const $ = (id) => document.getElementById(id);
 let session = new URLSearchParams(location.search).get('session') || null, controller = null, tokens = {in:0,out:0};
 let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
+const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+let pendingImages = [];
+function addFiles(files) {
+  for (const file of files) {
+    if (pendingImages.length >= MAX_IMAGES) { setStatus('at most ' + MAX_IMAGES + ' images'); break; }
+    if (!/^image\\/(png|jpeg|webp|gif)$/.test(file.type)) { setStatus('unsupported image: ' + (file.type || file.name)); continue; }
+    if (file.size > MAX_IMAGE_BYTES) { setStatus('image too large: ' + file.name); continue; }
+    const reader = new FileReader();
+    reader.onload = () => { pendingImages.push({name: file.name, dataUrl: String(reader.result)}); renderPreviews(); };
+    reader.onerror = () => setStatus('could not read ' + file.name);
+    reader.readAsDataURL(file);
+  }
+}
+function renderPreviews() {
+  const box = $('previews'); box.textContent = '';
+  pendingImages.forEach((image, index) => {
+    const wrap = document.createElement('span'); wrap.className = 'thumb';
+    const img = document.createElement('img'); img.src = image.dataUrl; img.alt = image.name; img.title = image.name;
+    const remove = document.createElement('button'); remove.textContent = '×'; remove.title = 'Remove';
+    remove.onclick = () => { pendingImages.splice(index, 1); renderPreviews(); };
+    wrap.append(img, remove); box.appendChild(wrap);
+  });
+}
 function withAuth(extra) {
   const headers = new Headers(extra || {});
   if (token) headers.set('authorization', 'Bearer ' + token);
@@ -56,7 +86,14 @@ async function apiFetch(url, options = {}) {
   }
   return response;
 }
-function line(text) { out.textContent += text; out.scrollTop = out.scrollHeight; }
+function nearBottom() { return out.scrollHeight - out.scrollTop - out.clientHeight < 80; }
+function line(text) { const stick = nearBottom(); out.appendChild(document.createTextNode(text)); if (stick) out.scrollTop = out.scrollHeight; }
+function imageThumb(src, alt) {
+  const stick = nearBottom();
+  const img = document.createElement('img'); img.className = 'thumb'; img.src = src; img.alt = alt || '';
+  out.appendChild(img); out.appendChild(document.createTextNode('\\n'));
+  if (stick) out.scrollTop = out.scrollHeight;
+}
 function setStatus(text) { $('status').textContent = text || ''; }
 function setTokens() { $('tokens').textContent = tokens.in || tokens.out ? '· ' + tokens.in + ' in / ' + tokens.out + ' out' : ''; }
 function resetTokens() { tokens = {in:0,out:0}; setTokens(); }
@@ -94,7 +131,9 @@ async function openSession(id) {
     const data = await r.json();
     for (const m of data.messages || []) {
       if (m.role === 'user') {
-        line('You:\\n' + String(m.content || '') + '\\n\\n');
+        line('You:\\n');
+        for (const image of m.images || []) imageThumb(image.url, 'attached image');
+        line(String(m.content || '') + '\\n\\n');
       } else if (m.role === 'assistant') {
         if (m.content) line('byt:\\n' + String(m.content) + '\\n\\n');
         for (const call of m.tool_calls || []) {
@@ -123,21 +162,24 @@ function handleChunk(chunk) {
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
   else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
   else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; setTokens(); }
+  else if (event === 'context_compact') line('\\n[context compacted ' + value.beforeTokens + ' → ' + value.afterTokens + ' tokens]\\n');
   else if (event === 'meta' && value.session) { rememberSession(value.session); sessions(); }
   else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
-  else if (event === 'done') { out.textContent += '\\n'; setStatus('done'); sessions(); }
+  else if (event === 'done') { line('\\n'); setStatus('done'); sessions(); }
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
   const activeId = session || document.querySelector('#sessions li.active')?.dataset.id || null;
   if (activeId) rememberSession(activeId);
+  const images = pendingImages.map((image) => image.dataUrl);
   $('prompt').value = '';
-  out.textContent += (out.textContent ? '\\n\\n' : '') + 'You:\\n' + prompt + '\\n\\n';
+  line((out.textContent ? '\\n\\n' : '') + 'You:' + (images.length ? ' [' + images.length + ' image(s)]' : '') + '\\n' + prompt + '\\n\\n');
+  pendingImages = []; renderPreviews();
   if (!activeId) resetTokens();
   setStatus(activeId ? 'continuing ' + shortId(activeId) : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
-    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId})});
+    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId,...(images.length?{images}:{})})});
     if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
     const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     while (true) {
@@ -149,6 +191,19 @@ async function send() {
   finally { controller = null; $('send').disabled = false; $('stop').disabled = true; }
 }
 $('send').onclick = send;
+$('attach').onclick = () => $('files').click();
+$('files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+$('prompt').addEventListener('paste', (e) => {
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((file) => file.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+const composer = $('composer');
+composer.addEventListener('dragover', (e) => { e.preventDefault(); composer.classList.add('drop'); });
+composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
+composer.addEventListener('drop', (e) => {
+  e.preventDefault(); composer.classList.remove('drop');
+  addFiles([...((e.dataTransfer && e.dataTransfer.files) || [])]);
+});
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
 $('export').onclick = () => {
