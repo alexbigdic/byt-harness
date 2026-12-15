@@ -373,3 +373,5 @@ PLAN.md
 - [x] M13.66 Git 工具流 —— 2026-12-15：新增只读 `git_info`（status/diff/log/show/branch）
   与需审批的 `git_change`（add/commit，仅本地、不联网）；`GIT_PAGER=cat`，30s 超时，
   输出上限；新增 2 个测试（共 222 个）。
+- [x] M13.67 并行 subagent —— 2026-12-15：`subagent` 新增 `tasks`（2-4 个），并发运行并
+  分别标注成功/失败结果与总体成功数；`prompt` 与 `tasks` 互斥；新增 2 个测试（共 224 个）。
