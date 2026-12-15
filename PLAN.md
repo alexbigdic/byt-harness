@@ -386,3 +386,5 @@ PLAN.md
   新增 4 个测试（共 230 个）。
 - [x] M13.70 发布元数据与 doctor 检查 —— 2026-12-15：package.json 增加 repository/
   homepage/bugs；`byt doctor` 增加 git 可用性检查。
+- [x] M13.71 补足能力后的全量回归 —— 2026-12-15：图像、Web、git、LSP、并行 subagent、
+  表格列宽/对齐/分页后 35/35 通过，1,310,676 tokens / 195.7s（`-j 3`）；基线同步。
