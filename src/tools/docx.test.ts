@@ -173,3 +173,34 @@ test("write_docx keeps ordinary bracket text as plain text", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_docx supports alignment and page breaks", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute(
+      {
+        path: "aligned.docx",
+        content: [
+          { type: "heading", text: "Centered", level: 1, align: "center" },
+          { type: "paragraph", text: "Justified text.", align: "justify" },
+          { type: "page_break" },
+          { type: "paragraph", text: "Next page." },
+        ],
+      },
+      ctx,
+    );
+    const xml = readZipEntries(await readFile(join(temp.root, "aligned.docx")))
+      .get("word/document.xml")!
+      .toString("utf8");
+    assert.match(xml, /<w:pStyle w:val="Heading1"\/><w:jc w:val="center"\/>/);
+    assert.match(xml, /<w:jc w:val="justify"\/>/);
+    assert.match(xml, /<w:br w:type="page"\/>/);
+  } finally {
+    await temp.cleanup();
+  }
+});

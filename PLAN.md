@@ -375,3 +375,7 @@ PLAN.md
   输出上限；新增 2 个测试（共 222 个）。
 - [x] M13.67 并行 subagent —— 2026-12-15：`subagent` 新增 `tasks`（2-4 个），并发运行并
   分别标注成功/失败结果与总体成功数；`prompt` 与 `tasks` 互斥；新增 2 个测试（共 224 个）。
+- [x] M13.68 Office 排版增强 —— 2026-12-15：`write_xlsx` 自动按内容计算列宽（8-60，
+  Excel 单位）并支持每表 `column_widths` 覆盖；`write_docx` 的段落/标题支持
+  `align`（left/center/right/justify）与 `page_break` 块。已用 openpyxl 与 python-docx
+  验证生成文件可被真实解析器正确读取；新增 2 个测试（共 226 个）。

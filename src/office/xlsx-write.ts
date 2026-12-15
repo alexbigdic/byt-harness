@@ -17,6 +17,8 @@ export type XlsxCell = string | number | null | XlsxFormulaCell;
 export interface XlsxRowsInput {
   sheet?: string;
   rows: XlsxCell[][];
+  /** Optional column widths in Excel units; otherwise sized from the content. */
+  column_widths?: number[];
 }
 
 export interface XlsxSheetsInput {
@@ -41,13 +43,20 @@ export function buildXlsx(input: XlsxInput): Buffer {
   const sheets = sheetInputs.map((sheetInput, sheetIndex) => {
     validateRows(sheetInput.rows);
     const rowsXml = renderRows(sheetInput.rows);
+    const colsXml = renderColumns(sheetInput.rows, sheetInput.column_widths);
     const rawName = sheetInput.sheet ?? (sheetInputs.length === 1 ? "Sheet1" : `Sheet${sheetIndex + 1}`);
     let name = sanitizeSheetName(rawName);
     while (usedNames.has(name.toLowerCase())) {
       name = `${name.slice(0, 28)}_${usedNames.size + 1}`.slice(0, 31);
     }
     usedNames.add(name.toLowerCase());
-    return { name, rowsXml, relId: `rId${sheetIndex + 1}`, file: `sheet${sheetIndex + 1}.xml` };
+    return {
+      name,
+      rowsXml,
+      colsXml,
+      relId: `rId${sheetIndex + 1}`,
+      file: `sheet${sheetIndex + 1}.xml`,
+    };
   });
 
   const overrides = sheets
@@ -111,7 +120,7 @@ export function buildXlsx(input: XlsxInput): Buffer {
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        `<sheetData>${sheet.rowsXml}</sheetData></worksheet>`,
+        `${sheet.colsXml}<sheetData>${sheet.rowsXml}</sheetData></worksheet>`,
     })),
   ];
 
@@ -158,6 +167,33 @@ function renderRows(rows: XlsxCell[][]): string {
       return `<row r="${rowIndex + 1}">${cells}</row>`;
     })
     .join("");
+}
+
+/** Size columns from the longest cell text so the workbook is readable as-is. */
+export function renderColumns(rows: XlsxCell[][], widths?: number[]): string {
+  const columns = Math.max(0, ...rows.map((row) => row.length));
+  if (columns === 0) return "";
+  const entries: string[] = [];
+  for (let index = 0; index < columns; index += 1) {
+    const explicit = widths?.[index];
+    let width = explicit;
+    if (width === undefined) {
+      let longest = 8;
+      for (const row of rows) {
+        const cell = row[index];
+        if (cell === null || cell === undefined) continue;
+        const text =
+          typeof cell === "object" ? String(cell.value ?? cell.formula) : String(cell);
+        longest = Math.max(longest, Math.min(60, text.length + 2));
+      }
+      width = longest;
+    }
+    if (!Number.isFinite(width) || width <= 0) continue;
+    entries.push(
+      `<col min="${index + 1}" max="${index + 1}" width="${Math.round(width * 100) / 100}" customWidth="1"/>`,
+    );
+  }
+  return entries.length > 0 ? `<cols>${entries.join("")}</cols>` : "";
 }
 
 function sanitizeSheetName(name: string | undefined): string {

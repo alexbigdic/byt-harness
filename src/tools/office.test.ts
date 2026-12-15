@@ -233,3 +233,31 @@ test("write_xlsx accepts JSON-stringified rows and sheets", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_xlsx sizes columns from content and honors explicit widths", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeXlsxTool.execute(
+      {
+        path: "auto.xlsx",
+        sheets: [
+          { sheet: "Auto", rows: [["Name", "Long description"], ["A", "x"]] },
+          { sheet: "Fixed", rows: [["a", "b"]], column_widths: [12, 30] },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "auto.xlsx")));
+    const auto = entries.get("xl/worksheets/sheet1.xml")!.toString("utf8");
+    const fixed = entries.get("xl/worksheets/sheet2.xml")!.toString("utf8");
+    assert.match(auto, /<cols><col min="1" max="1" width="8" customWidth="1"\/><col min="2" max="2" width="18" customWidth="1"\/><\/cols>/);
+    assert.match(fixed, /<col min="1" max="1" width="12" customWidth="1"\/><col min="2" max="2" width="30" customWidth="1"\/>/);
+  } finally {
+    await temp.cleanup();
+  }
+});

@@ -97,8 +97,9 @@ Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 
 `{formula:"SUM(A1:A3)", value?}` 单元格表示，字符串永远不会被当作公式，`value` 是可选缓存值。
 `read_file` 对 `.xlsx` 可用 `sheet` 参数按名称或 1-based 序号选择工作表，默认第一张。
 
-`write_docx` 支持纯文本或结构化块：`heading`(level 1-6)、`bullet`、`numbered`、
-`table`(rows/header)、`paragraph`、`rule`，可生成标题、列表、表格和分隔线；
+`write_docx` 支持纯文本或结构化块：`heading`(level 1-6, align?)、`bullet`、`numbered`、
+`table`(rows/header)、`paragraph`(align?)、`rule`、`page_break`，可生成标题、列表、表格、
+分隔线、对齐文本和分页符；
 纯文本输入保持向后兼容。自动编号会按连续编号块递增，遇到其他块重置。
 
 `read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个

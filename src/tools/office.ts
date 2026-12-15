@@ -17,6 +17,10 @@ const cellSchema = z.union([z.string(), z.number(), z.null(), formulaCellSchema]
 const rowsSchema = z.preprocess(parseJsonArray, z.array(z.array(cellSchema)).min(1));
 const sheetSchema = z.object({
   sheet: z.string().optional().describe("Worksheet name"),
+  column_widths: z
+    .array(z.number().positive().max(200))
+    .optional()
+    .describe("Optional column widths in Excel units"),
   rows: rowsSchema
     .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
 });

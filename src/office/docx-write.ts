@@ -1,12 +1,15 @@
 import { createZip } from "./zip-write.js";
 
+export type DocxAlign = "left" | "center" | "right" | "justify";
+
 export type DocxBlock =
-  | { type: "paragraph"; text: string }
-  | { type: "heading"; text: string; level?: 1 | 2 | 3 | 4 | 5 | 6 }
+  | { type: "paragraph"; text: string; align?: DocxAlign }
+  | { type: "heading"; text: string; level?: 1 | 2 | 3 | 4 | 5 | 6; align?: DocxAlign }
   | { type: "bullet"; text: string; level?: number }
   | { type: "numbered"; text: string; number?: number }
   | { type: "table"; rows: string[][]; header?: boolean }
-  | { type: "rule" };
+  | { type: "rule" }
+  | { type: "page_break" };
 
 export type DocxContent = string | DocxBlock[];
 
@@ -79,11 +82,12 @@ export function buildDocx(content: DocxContent): Buffer {
 function renderBlock(block: DocxBlock, index: number, blocks: DocxBlock[]): string {
   switch (block.type) {
     case "paragraph":
-      return paragraph(inlineRuns(block.text));
+      return paragraph(inlineRuns(block.text), { align: block.align });
     case "heading": {
       const level = Math.max(1, Math.min(6, block.level ?? 1));
       return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level) }), {
         style: `Heading${level}`,
+        align: block.align,
       });
     }
     case "bullet": {
@@ -99,6 +103,8 @@ function renderBlock(block: DocxBlock, index: number, blocks: DocxBlock[]): stri
       return table(block);
     case "rule":
       return paragraph("", { rule: true });
+    case "page_break":
+      return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
   }
 }
 
@@ -164,10 +170,11 @@ function inlineRuns(text: string, base: RunStyle = {}): string {
 
 function paragraph(
   content: string,
-  options: { style?: string; indent?: number; rule?: boolean } = {},
+  options: { style?: string; indent?: number; rule?: boolean; align?: DocxAlign } = {},
 ): string {
   const props: string[] = [];
   if (options.style) props.push(`<w:pStyle w:val="${options.style}"/>`);
+  if (options.align) props.push(`<w:jc w:val="${options.align}"/>`);
   if (options.indent) props.push(`<w:ind w:left="${options.indent}"/>`);
   if (options.rule) {
     props.push('<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="CBD5E1"/></w:pBdr>');

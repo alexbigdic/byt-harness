@@ -9,10 +9,17 @@ const headingLevel = z.union([
   z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6),
 ]);
 
+const alignSchema = z.enum(["left", "center", "right", "justify"]);
+
 const blockSchema: z.ZodType<DocxBlock> = z.lazy(() =>
   z.discriminatedUnion("type", [
-    z.object({ type: z.literal("paragraph"), text: z.string() }),
-    z.object({ type: z.literal("heading"), text: z.string(), level: headingLevel.optional() }),
+    z.object({ type: z.literal("paragraph"), text: z.string(), align: alignSchema.optional() }),
+    z.object({
+      type: z.literal("heading"),
+      text: z.string(),
+      level: headingLevel.optional(),
+      align: alignSchema.optional(),
+    }),
     z.object({ type: z.literal("bullet"), text: z.string(), level: z.number().int().min(0).max(4).optional() }),
     z.object({ type: z.literal("numbered"), text: z.string(), number: z.number().int().min(1).optional() }),
     z.object({
@@ -21,6 +28,7 @@ const blockSchema: z.ZodType<DocxBlock> = z.lazy(() =>
       header: z.boolean().optional(),
     }),
     z.object({ type: z.literal("rule") }),
+    z.object({ type: z.literal("page_break") }),
   ]),
 );
 
@@ -31,7 +39,7 @@ const schema = z.object({
     .describe(
       "Either plain text (each non-empty line becomes a paragraph) or an array of " +
       "structured blocks: paragraph, heading(level 1-6), bullet(level 0-4), numbered, " +
-      "table(rows, optional header), rule. Use structured blocks for headings, lists and tables.",
+      "table(rows, optional header), rule, page_break. Use structured blocks for headings, lists and tables.",
     ),
 });
 
@@ -63,9 +71,10 @@ export const writeDocxTool = defineTool({
   description:
     "Create a rich .docx document. Pass plain text for simple paragraphs, or an array of " +
     "structured blocks to produce headings, bullet/numbered lists, tables and horizontal " +
-    "rules. Structured block shape: {type:'heading', text, level?}, {type:'bullet', text, " +
-    "level?}, {type:'numbered', text, number?}, {type:'table', rows:string[][], header?}, " +
-    "{type:'paragraph', text}, {type:'rule'}.",
+    "rules and page breaks. Structured block shape: {type:'heading', text, level?, align?}, " +
+    "{type:'bullet', text, level?}, {type:'numbered', text, number?}, " +
+    "{type:'table', rows:string[][], header?}, {type:'paragraph', text, align?}, " +
+    "{type:'rule'}, {type:'page_break'}.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_docx:${input.path}`,
