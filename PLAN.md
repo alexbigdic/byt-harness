@@ -370,3 +370,6 @@ PLAN.md
   2 MiB 响应上限，20s 超时，HTML 转可读文本）与 `web_search`（DuckDuckGo HTML 端点，
   尽力而为，含结果解析）；网络访问是显式、需审批的工具，`run_command` 仍保持无网络沙箱；
   新增 4 个测试（共 220 个）。
+- [x] M13.66 Git 工具流 —— 2026-12-15：新增只读 `git_info`（status/diff/log/show/branch）
+  与需审批的 `git_change`（add/commit，仅本地、不联网）；`GIT_PAGER=cat`，30s 超时，
+  输出上限；新增 2 个测试（共 222 个）。

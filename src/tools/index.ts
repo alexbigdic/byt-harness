@@ -10,6 +10,7 @@ import { writePptxTool } from "./pptx.js";
 import { readToolOutputTool } from "./artifact.js";
 import { createUseSkillTool, type Skill } from "../skills.js";
 import { fetchUrlTool, webSearchTool } from "./web.js";
+import { gitChangeTool, gitInfoTool } from "./git.js";
 
 export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
   const tools = [
@@ -28,6 +29,8 @@ export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
     readToolOutputTool,
     fetchUrlTool,
     webSearchTool,
+    gitInfoTool,
+    gitChangeTool,
   ];
   if (skills.length > 0) tools.push(createUseSkillTool(skills));
   return new ToolRegistry(tools);
