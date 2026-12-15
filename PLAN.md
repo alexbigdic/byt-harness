@@ -339,3 +339,5 @@ PLAN.md
   `Working directory not found` 而不是 ENOENT；新增 2 个测试（共 204 个）。
 - [x] M13.55 chat 命令对齐 —— 2026-12-15：行式 chat 新增 `/resume <短 ID>`，`/sessions`
   与 `/session` 显示短 ID 和当前工作区，与 TUI 保持一致（仍为 204 个测试，chat 为交互层）。
+- [x] M13.56 全量回归复跑 —— 2026-12-15：工具错误信息、命令环境加固后 34/34 通过，
+  945,799 tokens / 142.7s（`-j 3`）；基线同步。
