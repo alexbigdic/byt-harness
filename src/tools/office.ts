@@ -13,7 +13,37 @@ const formulaCellSchema = z.object({
     .optional()
     .describe("Optional cached result for readers that do not recalculate"),
 });
-const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null(), formulaCellSchema]);
+const styleSchema = z.object({
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  color: z.string().regex(/^#?[0-9A-Fa-f]{6}$/).optional().describe("Font color, RRGGBB"),
+  fill: z.string().regex(/^#?[0-9A-Fa-f]{6}$/).optional().describe("Solid background, RRGGBB"),
+  format: z
+    .enum(["integer", "decimal", "currency", "percent"])
+    .or(z.string().min(1))
+    .optional()
+    .describe("Named format or an Excel number-format code"),
+});
+const styledCellSchema = z.object({
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  style: styleSchema.optional(),
+});
+const cellSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  formulaCellSchema,
+  styledCellSchema,
+]);
+const chartSchema = z.object({
+  type: z.enum(["bar", "line", "pie"]),
+  title: z.string().optional(),
+  seriesName: z.string().optional(),
+  categories: z.array(z.string()).min(1).max(50),
+  values: z.array(z.number()).min(1).max(50),
+  position: z.string().optional().describe('Top-left anchor such as "E2"'),
+});
 const rowsSchema = z.preprocess(parseJsonArray, z.array(z.array(cellSchema)).min(1));
 const sheetSchema = z.object({
   sheet: z.string().optional().describe("Worksheet name"),
@@ -23,6 +53,7 @@ const sheetSchema = z.object({
     .describe("Optional column widths in Excel units"),
   rows: rowsSchema
     .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
+  chart: chartSchema.optional().describe("Optional bar/line/pie chart anchored on this sheet"),
 });
 const legacySchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
@@ -30,6 +61,8 @@ const legacySchema = z.object({
   rows: rowsSchema.describe(
     "Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula",
   ),
+  column_widths: z.array(z.number()).optional().describe("Explicit widths per column"),
+  chart: chartSchema.optional().describe("Optional bar/line/pie chart anchored on this sheet"),
 });
 const multiSchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),
@@ -46,7 +79,9 @@ export const writeXlsxTool = defineTool({
     "or `sheets` (an array of {sheet, rows}) for multiple named worksheets. " +
     "Strings are written literally (not as formulas); null leaves a cell empty. " +
     "To add a formula, use a cell object {formula:'SUM(A1:A3)', value?}; the optional " +
-    "value is cached so readers that do not recalculate still show a result.",
+    "value is cached so readers that do not recalculate still show a result. Style a cell " +
+    "with {value, style:{bold?, italic?, color?, fill?, format?}}; add a chart with " +
+    "{type:'bar'|'line'|'pie', categories, values, title?, seriesName?, position?}.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_xlsx:${input.path}`,
@@ -73,7 +108,12 @@ export const writeXlsxTool = defineTool({
         rowCount = input.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0);
         sheetCount = input.sheets.length;
       } else {
-        data = buildXlsx({ sheet: input.sheet, rows: input.rows });
+        data = buildXlsx({
+          sheet: input.sheet,
+          rows: input.rows,
+          column_widths: input.column_widths,
+          chart: input.chart,
+        });
         rowCount = input.rows.length;
         sheetCount = 1;
       }

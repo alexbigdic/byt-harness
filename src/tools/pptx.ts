@@ -1,7 +1,8 @@
 import { dirname } from "node:path";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { z } from "zod";
-import { buildPptx } from "../office/pptx-write.js";
+import { imageInfo } from "../office/image-size.js";
+import { buildPptx, type PptxImage, type PptxSlideInput } from "../office/pptx-write.js";
 import { parseJsonArray } from "./coerce.js";
 import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError } from "./types.js";
@@ -35,6 +36,30 @@ const schema = z.object({
           })
           .optional()
           .describe("Optional table rendered beneath the bullets"),
+        images: z
+          .array(
+            z.object({
+              path: z.string().min(1).describe("Image path relative to the workspace root"),
+              x: z.number().min(0).max(13).optional().describe("Left position in inches"),
+              y: z.number().min(0).max(7.5).optional().describe("Top position in inches"),
+              w: z.number().positive().max(13).optional().describe("Width in inches"),
+              h: z.number().positive().max(7.5).optional().describe("Height in inches"),
+              alt: z.string().optional().describe("Alternative text"),
+            }),
+          )
+          .max(4)
+          .optional()
+          .describe("Images to place on the slide"),
+        chart: z
+          .object({
+            type: z.enum(["bar", "line", "pie"]),
+            title: z.string().optional(),
+            seriesName: z.string().optional(),
+            categories: z.array(z.string()).min(1).max(50),
+            values: z.array(z.number()).min(1).max(50),
+          })
+          .optional()
+          .describe("Simple chart; categories and values must have equal length"),
         notes: z.string().optional().describe("Speaker notes (not visible on the slide)"),
       }),
     ).min(1))
@@ -46,7 +71,8 @@ export const writePptxTool = defineTool({
   description:
     "Create a wide-screen PowerPoint presentation. Each slide supports a title, optional " +
     "subtitle, bullets (plain strings or {text, level?, bold?} for nesting), an optional " +
-    "table ({rows, header?}), and speaker notes. Parent directories are created and the " +
+    "table ({rows, header?}), images ({path, x?, y?, w?, h?, alt?}) and a simple " +
+    "bar/line/pie chart, plus speaker notes. Parent directories are created and the " +
     "write is atomic.",
   readOnly: false,
   parameters: schema,
@@ -63,7 +89,35 @@ export const writePptxTool = defineTool({
     const abs = ctx.workspace.resolve(input.path);
     const info = await stat(abs).catch(() => null);
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
-    const data = await buildPptx({ slides: input.slides });
+    const slides: PptxSlideInput[] = await Promise.all(
+      input.slides.map(async (slide) => {
+        const images: PptxImage[] = [];
+        for (const image of slide.images ?? []) {
+          const imageAbs = ctx.workspace.resolve(image.path);
+          const imageInfoStat = await stat(imageAbs).catch(() => null);
+          if (imageInfoStat === null || !imageInfoStat.isFile()) {
+            throw new ToolError(`Image not found: ${image.path}`);
+          }
+          if (imageInfoStat.size > 10 * 1024 * 1024) {
+            throw new ToolError(`Image is too large: ${image.path}`);
+          }
+          const bytes = await readFile(imageAbs);
+          const info = imageInfo(bytes);
+          images.push({
+            data: bytes,
+            extension: info.extension,
+            ...(image.x !== undefined ? { x: image.x } : {}),
+            ...(image.y !== undefined ? { y: image.y } : {}),
+            ...(image.w !== undefined ? { w: image.w } : {}),
+            ...(image.h !== undefined ? { h: image.h } : {}),
+            ...(image.alt !== undefined ? { alt: image.alt } : {}),
+          });
+        }
+        const { images: _toolImages, ...rest } = slide;
+        return { ...rest, ...(images.length > 0 ? { images } : {}) };
+      }),
+    );
+    const data = await buildPptx({ slides });
     if (data.length > MAX_PPTX_BYTES) {
       throw new ToolError(`Generated PPTX is too large (${data.length} bytes; max ${MAX_PPTX_BYTES})`);
     }

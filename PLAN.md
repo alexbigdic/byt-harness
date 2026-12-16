@@ -421,3 +421,8 @@ PLAN.md
   （system 提取、tool_use/tool_result、图片 base64、tools → input_schema），解析
   Anthropic SSE（text_delta、input_json_delta、usage、stop_reason 映射）；新增 3 个测试
   （共 244 个）。IDE 集成未做，按「或」选择了 provider 适配器。
+- [x] M13.81 Office 深化（样式/图片/图表）—— 2026-12-16：XLSX 增加去重的 fonts/fills/
+  numFmts/cellXfs 样式表（bold/italic/color/fill/format）、每表图表（bar/line/pie，
+  含 drawing/rels/content-types）与列宽；PPTX 支持图片（位置/尺寸/alt）和 bar/line/pie
+  图表。用 openpyxl 验证样式、数字格式、列宽，并检查所有 XML 格式正确；新增 2 个测试
+  （共 246 个）。

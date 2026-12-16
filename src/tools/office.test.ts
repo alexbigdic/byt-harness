@@ -283,3 +283,59 @@ test("write_xlsx stores booleans as boolean cells", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_xlsx applies styles, widths and a chart", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeXlsxTool.execute(
+      {
+        path: "styled.xlsx",
+        sheets: [
+          {
+            sheet: "Data",
+            column_widths: [20, 12],
+            rows: [
+              [{ value: "Name", style: { bold: true, fill: "E2E8F0" } }, "Value"],
+              [{ value: "alpha", style: { italic: true, color: "C00000" } }, { value: 42, style: { format: "currency" } }],
+            ],
+            chart: {
+              type: "bar",
+              title: "Totals",
+              seriesName: "Revenue",
+              categories: ["alpha", "beta"],
+              values: [1, 2],
+              position: "D2",
+            },
+          },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "styled.xlsx")));
+    const styles = entries.get("xl/styles.xml")!.toString("utf8");
+    assert.match(styles, /<b\/>/);
+    assert.match(styles, /<i\/>/);
+    assert.match(styles, /FFE2E8F0/);
+    assert.match(styles, /FFC00000/);
+    assert.match(styles, /formatCode="&quot;\$&quot;#,##0\.00"/);
+    const sheet = entries.get("xl/worksheets/sheet1.xml")!.toString("utf8");
+    assert.match(sheet, /<c r="A1" s="[1-9][0-9]*" t="inlineStr">/);
+    assert.match(sheet, /<col min="1" max="1" width="20" customWidth="1"\/>/);
+    assert.match(sheet, /<drawing r:id="rId1"\/>/);
+    assert.ok(entries.get("xl/charts/chart1.xml"));
+    assert.ok(entries.get("xl/drawings/drawing1.xml"));
+    assert.ok(entries.get("xl/drawings/_rels/drawing1.xml.rels"));
+    assert.ok(entries.get("xl/worksheets/_rels/sheet1.xml.rels"));
+    const chart = entries.get("xl/charts/chart1.xml")!.toString("utf8");
+    assert.match(chart, /<c:barChart>/);
+    assert.match(chart, /<c:title>.*Totals.*<\/c:title>/s);
+    assert.match(chart, /<c:v>2<\/c:v>/);
+  } finally {
+    await temp.cleanup();
+  }
+});

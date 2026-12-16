@@ -12,6 +12,25 @@ export interface PptxTable {
   header?: boolean;
 }
 
+export interface PptxImage {
+  data: Buffer;
+  extension: "png" | "jpeg" | "gif";
+  /** Position and size in inches. */
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  alt?: string;
+}
+
+export interface PptxChart {
+  type: "bar" | "line" | "pie";
+  title?: string;
+  seriesName?: string;
+  categories: string[];
+  values: number[];
+}
+
 export interface PptxSlideInput {
   title: string;
   /** Optional subtitle rendered beneath the title. */
@@ -20,6 +39,10 @@ export interface PptxSlideInput {
   bullets?: Array<string | PptxBullet>;
   /** Optional table rendered beneath the bullets. */
   table?: PptxTable;
+  /** Images placed on the slide (inches, optional). */
+  images?: PptxImage[];
+  /** One simple chart rendered on the slide. */
+  chart?: PptxChart;
   /** Speaker notes (not visible on the slide). */
   notes?: string;
 }
@@ -39,12 +62,15 @@ interface PptxSlideLike {
   addText(text: string | unknown[], options?: Record<string, unknown>): unknown;
   addTable(rows: unknown[], options?: Record<string, unknown>): unknown;
   addNotes(notes: string): unknown;
+  addImage(options: Record<string, unknown>): unknown;
+  addChart(type: string, data: unknown[], options?: Record<string, unknown>): unknown;
 }
 
 interface PptxInstanceLike {
   layout: string;
   author: string;
   subject: string;
+  ChartType: Record<string, string>;
   addSlide(): PptxSlideLike;
   write(options: { outputType: "nodebuffer" }): Promise<unknown>;
 }
@@ -144,6 +170,45 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
       });
     }
 
+    if (item.chart) {
+      const chart = item.chart;
+      validateChart(chart, index + 1);
+      const chartY = item.table ? 5.2 : 4.0;
+      const chartType = pptx.ChartType[chart.type] ?? pptx.ChartType.bar ?? "bar";
+      slide.addChart(
+        chartType,
+        [
+          {
+            name: chart.seriesName ?? "Series 1",
+            labels: chart.categories,
+            values: chart.values,
+          },
+        ],
+        {
+          x: 0.8,
+          y: chartY,
+          w: 11,
+          h: item.table ? 1.8 : 3,
+          ...(chart.title ? { showTitle: true, title: chart.title } : {}),
+        },
+      );
+    }
+
+    for (const [imageIndex, image] of (item.images ?? []).entries()) {
+      const hasBody = bullets.length > 0 || item.table !== undefined || item.chart !== undefined;
+      const defaults = hasBody
+        ? { x: 7.9, y: bodyStart + imageIndex * 2.6, w: 3.5, h: 2.3 }
+        : { x: 3.4, y: 2.4, w: 6, h: 3.6 };
+      slide.addImage({
+        data: `${image.extension === "jpeg" ? "image/jpeg" : `image/${image.extension}`};base64,${image.data.toString("base64")}`,
+        x: image.x ?? defaults.x,
+        y: image.y ?? defaults.y,
+        w: image.w ?? defaults.w,
+        h: image.h ?? defaults.h,
+        ...(image.alt ? { altText: image.alt } : {}),
+      });
+    }
+
     if (item.notes) slide.addNotes(item.notes);
 
     slide.addText(`${index + 1} / ${input.slides.length}`, {
@@ -160,6 +225,18 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
   const data = await pptx.write({ outputType: "nodebuffer" });
   if (!Buffer.isBuffer(data)) throw new Error("PPTX writer returned an unexpected buffer");
   return data;
+}
+
+function validateChart(chart: PptxChart, slideNumber: number): void {
+  if (chart.categories.length === 0 || chart.categories.length > 50) {
+    throw new Error(`Slide ${slideNumber} chart needs 1-50 categories`);
+  }
+  if (chart.categories.length !== chart.values.length) {
+    throw new Error(`Slide ${slideNumber} chart categories and values must have the same length`);
+  }
+  if (chart.values.some((value) => !Number.isFinite(value))) {
+    throw new Error(`Slide ${slideNumber} chart values must be finite numbers`);
+  }
 }
 
 function validateTable(table: PptxTable, slideNumber: number): void {

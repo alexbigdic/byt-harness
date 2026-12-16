@@ -293,8 +293,9 @@ pnpm byt --lsp cpp=clangd --lsp rs=rust-analyzer "修复 main.cpp 的编译错�
 `read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`、`lsp`。
 普通文件路径都被限制在工作区内（含 symlink 解析）；`read_tool_output` 只能读取当前会话的
 artifact 目录。`write_docx` 用纯文本生成简单 Word
-（每行一个段落）；`write_xlsx` 用行/列数据生成单工作表 Excel，字符串按字面写入，
-不会变成公式；`write_pptx` 生成带标题/要点的宽屏演示文稿。三者写入前都走正常审批。
+（每行一个段落）；`write_xlsx` 用行/列数据生成 Excel（可多工作表、自动列宽、单元格样式
+`{value, style:{bold,italic,color,fill,format}}` 和原生图表 `{type,categories,values}`），
+字符串按字面写入，不会变成公式；`write_pptx` 生成宽屏演示文稿（标题/副标题/嵌套要点/表格/图片/图表/备注）。三者写入前都走正常审批。
 
 `edit_file` 支持 `edits:[...]` 批量原子编辑：多处替换一次性完成，任一处失败则整批不写入；原有的 `old_string`/`new_string` 单处编辑完全兼容。
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildPptx } from "../office/pptx-write.js";
@@ -123,6 +123,51 @@ test("write_pptx accepts JSON-stringified slides", async () => {
     assert.match(text, /Recovered/);
     assert.match(text, /one/);
     assert.match(text, /two/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("write_pptx embeds images and charts", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(
+      join(temp.root, "dot.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writePptxTool.execute(
+      {
+        path: "media.pptx",
+        slides: [
+          {
+            title: "Numbers",
+            chart: { type: "bar", title: "Revenue", categories: ["Q1", "Q2"], values: [10, 20] },
+          },
+          {
+            title: "Picture",
+            images: [{ path: "dot.png", w: 2, h: 2, alt: "a dot" }],
+          },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "media.pptx")));
+    assert.ok(entries.get("ppt/charts/chart1.xml"));
+    assert.ok([...entries.keys()].some((name) => /^ppt\/media\/.*\.png$/.test(name)));
+    const chart = entries.get("ppt/charts/chart1.xml")!.toString("utf8");
+    assert.match(chart, /Revenue/);
+    assert.match(chart, /<c:v>20<\/c:v>/);
+    const slide2 = entries.get("ppt/slides/slide2.xml")!.toString("utf8");
+    assert.match(slide2, /<p:pic>/);
+    assert.match(slide2, /descr="a dot"/);
   } finally {
     await temp.cleanup();
   }
