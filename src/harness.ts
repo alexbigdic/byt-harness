@@ -17,6 +17,7 @@ import type { Skill } from "./skills.js";
 import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
 import type { LspServerCommand } from "./lsp/servers.js";
+import type { MemoryStore } from "./memory/store.js";
 import { Workspace } from "./workspace.js";
 
 export interface HarnessOptions {
@@ -39,6 +40,8 @@ export interface HarnessOptions {
   skills?: Skill[];
   /** A store enables `sessionId` persistence. Library default: no persistence. */
   sessionStore?: SessionStore | null;
+  /** Long-term memory used by the memory tools. */
+  memory?: MemoryStore;
   /** Language servers by file extension for the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
   /** Optional directory for spilling oversized tool results. */
@@ -87,6 +90,7 @@ export class Harness {
   readonly maxTotalTokens?: number;
   readonly temperature?: number;
   readonly trace?: TraceSink;
+  readonly memory?: MemoryStore;
   readonly skills?: Skill[];
 
   constructor(options: HarnessOptions) {
@@ -115,6 +119,7 @@ export class Harness {
     this.maxTotalTokens = options.maxTotalTokens;
     this.temperature = options.temperature;
     this.trace = options.trace;
+    this.memory = options.memory;
     this.systemPrompt =
       options.systemPrompt ??
       buildSystemPrompt({

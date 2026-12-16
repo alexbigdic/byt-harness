@@ -426,3 +426,7 @@ PLAN.md
   含 drawing/rels/content-types）与列宽；PPTX 支持图片（位置/尺寸/alt）和 bar/line/pie
   图表。用 openpyxl 验证样式、数字格式、列宽，并检查所有 XML 格式正确；新增 2 个测试
   （共 246 个）。
+- [x] M13.82 长期记忆与检索 —— 2026-12-16：`MemoryStore`（JSONL、工作区归属、
+  BM25-lite 词法检索、损坏行跳过、容量上限），`memory_save/search/forget` 工具，
+  `byt memory list/add/search/remove` CLI，`BYT_MEMORY_PATH` 可覆盖路径。已用真实模型
+  跨进程验证「保存 → 新会话检索」；新增 5 个测试（共 251 个）。

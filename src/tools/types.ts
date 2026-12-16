@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { LspServerCommand } from "../lsp/servers.js";
+import type { MemoryStore } from "../memory/store.js";
 import type { Workspace } from "../workspace.js";
 
 export type TodoStatus = "pending" | "in_progress" | "completed";
@@ -30,6 +31,8 @@ export interface ToolContext {
   todos: TodoStore;
   /** Optional child-agent runner, normally supplied by the CLI. */
   runSubagent?: (request: SubagentRequest) => Promise<SubagentResult>;
+  /** Long-term memory store; the memory tools fall back to the default path. */
+  memory?: MemoryStore;
   /** Language servers by file extension, e.g. { cpp: { command: "clangd", args: [] } }. */
   lspServers?: Record<string, LspServerCommand>;
   /** Directory containing full tool outputs that were too large for context. */

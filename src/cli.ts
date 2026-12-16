@@ -38,6 +38,8 @@ import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 import { loadImageInputs } from "./images.js";
+import { MemoryStore } from "./memory/store.js";
+import { memoryMain } from "./memory-cli.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
 
@@ -49,6 +51,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "learn") return learnMain(argv.slice(1));
   if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   if (argv[0] === "init") return initMain(argv.slice(1));
+  if (argv[0] === "memory") return memoryMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
   if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
   const parsed = parseArgs(argv);
@@ -162,6 +165,7 @@ async function main(argv: string[]): Promise<number> {
   const artifactDir =
     sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
+  const memory = new MemoryStore();
   let userImages;
   try {
     userImages = await loadImageInputs(parsed.images);
@@ -268,6 +272,7 @@ async function main(argv: string[]): Promise<number> {
       temperature: config.temperature,
       trace,
       artifactDir,
+      memory,
     });
     try {
       return await runTui({
@@ -303,6 +308,7 @@ async function main(argv: string[]): Promise<number> {
       temperature: config.temperature,
       trace,
       artifactDir,
+      memory,
     });
     try {
       return await chatMain({
@@ -386,6 +392,7 @@ async function main(argv: string[]): Promise<number> {
       artifactDir,
       lspServers,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
+      memory,
       onMessage: activeSession
         ? async (message) => {
             await activeSession.store.append(activeSession.id, message);

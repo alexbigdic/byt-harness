@@ -6,6 +6,7 @@ import { todoWriteTool } from "./todo.js";
 import { subagentTool } from "./subagent.js";
 import { writeXlsxTool } from "./office.js";
 import { writeDocxTool } from "./docx.js";
+import { memoryForgetTool, memorySaveTool, memorySearchTool } from "./memory.js";
 import { writePptxTool } from "./pptx.js";
 import { readToolOutputTool } from "./artifact.js";
 import { createUseSkillTool, type Skill } from "../skills.js";
@@ -27,6 +28,9 @@ export function createDefaultRegistry(skills: Skill[] = []): ToolRegistry {
     writeXlsxTool,
     writeDocxTool,
     writePptxTool,
+    memorySaveTool,
+    memorySearchTool,
+    memoryForgetTool,
     readToolOutputTool,
     fetchUrlTool,
     webSearchTool,

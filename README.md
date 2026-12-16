@@ -290,7 +290,8 @@ pnpm byt --lsp cpp=clangd --lsp rs=rust-analyzer "修复 main.cpp 的编译错�
 
 内置工具：`read_file`、`write_file`、`write_docx`、`write_xlsx`、`write_pptx`、
 `edit_file`、`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`、
-`read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`、`lsp`。
+`read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`、`lsp`、
+`memory_save`、`memory_search`、`memory_forget`。
 普通文件路径都被限制在工作区内（含 symlink 解析）；`read_tool_output` 只能读取当前会话的
 artifact 目录。`write_docx` 用纯文本生成简单 Word
 （每行一个段落）；`write_xlsx` 用行/列数据生成 Excel（可多工作表、自动列宽、单元格样式
@@ -389,6 +390,21 @@ confidence = (runs / (runs + 1)) × (0.6 + 0.4 × runs / successfulSessions)
 同类流程出现次数越多、占成功会话比例越高，置信度越高（2 次为 0.67，3 次为 0.75，4 次为 0.8）。草稿写入 `.byt/skills/.drafts`；置信度达到阈值时自动移动到活动技能目录，否则保留草稿等待 `approve`。
 
 阈值优先级：`--auto-approve` > `BYT_SKILL_AUTO_APPROVE` > 配置项 `skillAutoApproveThreshold` > 默认 `0.7`；`--no-auto-approve` 可完全关闭自动批准。
+
+## 长期记忆
+
+`memory_save` / `memory_search` / `memory_forget` 让 agent 跨会话记住事实、偏好与决定；
+检索是本地词法排序（BM25 风格），不依赖嵌入模型或网络。也可以用 CLI 管理：
+
+```bash
+byt memory list
+byt memory add "CI runs pnpm test on ubuntu" --tag ci
+byt memory search staging
+byt memory remove <id-prefix>
+```
+
+存储为 `~/.byt-harness/memory/memories.jsonl`（可用 `BYT_MEMORY_PATH` 覆盖）；
+记忆按工作区归属，搜索时同时返回全局记忆和当前工作区的记忆。
 
 ## 配置
 
