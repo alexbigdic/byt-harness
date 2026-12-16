@@ -105,3 +105,21 @@ test("rejects an ambiguous session prefix", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("renames and removes sessions", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const meta = await store.create({ workspace: "/tmp/w", model: "m", title: "old" });
+    const renamed = await store.rename(meta.id, "  new title  ");
+    assert.equal(renamed.title, "new title");
+    assert.equal((await store.loadMeta(meta.id)).title, "new title");
+    await assert.rejects(() => store.rename(meta.id, "   "), /must not be empty/);
+
+    await store.remove(meta.id);
+    await assert.rejects(() => store.loadMeta(meta.id), SessionNotFoundError);
+    await assert.rejects(() => store.remove(meta.id), SessionNotFoundError);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

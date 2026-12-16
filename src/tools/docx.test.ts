@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { extractDocxText } from "../office/docx.js";
@@ -200,6 +200,76 @@ test("write_docx supports alignment and page breaks", async () => {
     assert.match(xml, /<w:pStyle w:val="Heading1"\/><w:jc w:val="center"\/>/);
     assert.match(xml, /<w:jc w:val="justify"\/>/);
     assert.match(xml, /<w:br w:type="page"\/>/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("write_docx turns markdown links into Word hyperlinks", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute(
+      { path: "links.docx", content: [{ type: "paragraph", text: "See [docs](https://example.com/x) and [bad](javascript:1)." }] },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "links.docx")));
+    const xml = entries.get("word/document.xml")!.toString("utf8");
+    const rels = entries.get("word/_rels/document.xml.rels")!.toString("utf8");
+    assert.match(xml, /<w:hyperlink r:id="rId2">/);
+    assert.match(xml, /<w:rStyle w:val="Hyperlink"\/>/);
+    assert.match(rels, /Target="https:\/\/example.com\/x" TargetMode="External"/);
+    assert.doesNotMatch(rels, /javascript:1/);
+    assert.match(xml, /bad \(javascript:1\)/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("write_docx embeds images with a relationship and media part", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await writeFile(join(temp.root, "pixel.png"), png);
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute(
+      {
+        path: "with-image.docx",
+        content: [
+          { type: "paragraph", text: "Before" },
+          { type: "image", path: "pixel.png", width_inches: 2, alt: "a pixel" },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "with-image.docx")));
+    assert.deepEqual([...entries.get("word/media/image1.png")!], [...png]);
+    const rels = entries.get("word/_rels/document.xml.rels")!.toString("utf8");
+    assert.match(rels, /Type="[^"]+\/image" Target="media\/image1.png"/);
+    const xml = entries.get("word/document.xml")!.toString("utf8");
+    assert.match(xml, /<wp:extent cx="1828800" cy="1828800"\/>/);
+    assert.match(xml, /<a:blip r:embed="rId2"\/>/);
+    assert.match(xml, /descr="a pixel"/);
+    assert.match(
+      entries.get("[Content_Types].xml")!.toString("utf8"),
+      /<Default Extension="png" ContentType="image\/png"\/>/,
+    );
+
+    await assert.rejects(
+      () => writeDocxTool.execute({ path: "x.docx", content: [{ type: "image", path: "../outside.png" }] }, ctx),
+      /escapes workspace/,
+    );
   } finally {
     await temp.cleanup();
   }

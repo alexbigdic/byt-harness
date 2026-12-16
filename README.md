@@ -98,8 +98,9 @@ Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 
 `read_file` 对 `.xlsx` 可用 `sheet` 参数按名称或 1-based 序号选择工作表，默认第一张。
 
 `write_docx` 支持纯文本或结构化块：`heading`(level 1-6, align?)、`bullet`、`numbered`、
-`table`(rows/header)、`paragraph`(align?)、`rule`、`page_break`，可生成标题、列表、表格、
-分隔线、对齐文本和分页符；
+`table`(rows/header)、`paragraph`(align?)、`rule`、`page_break`、`image`(path/width/height/alt)，
+段落文本里的 `[label](https://…)` 会变成真正的 Word 超链接；可生成标题、列表、表格、
+分隔线、对齐文本、分页符、超链接和图片；
 纯文本输入保持向后兼容。自动编号会按连续编号块递增，遇到其他块重置。
 
 `read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个
@@ -126,6 +127,7 @@ BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
 
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
 Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送会追加到该会话。
+会话列表每一项都有重命名（✎）和删除（×）按钮，重命名/删除会立即同步到服务端。
 输入框支持图片：点 📎 选择、直接粘贴或拖拽 PNG/JPEG/WebP/GIF（最多 4 张、每张 ≤2 MiB），
 发送前显示缩略图可删除；会话重新打开时图片也会显示。助手回复以 Markdown 渲染
 （标题、列表、代码块、粗体、行内代码、安全链接），流式输出期间节流重绘。可用 Stop 取消正在运行的一轮。

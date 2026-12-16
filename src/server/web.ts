@@ -13,6 +13,9 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;overflow:h
 aside{border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 aside button{width:100%;margin-bottom:10px;flex:0 0 auto}#sessions{flex:1;min-height:0;overflow:auto}ul{list-style:none;padding:0;margin:0}li{padding:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:12px;overflow:hidden}
 li:hover,li.active{background:var(--panel);color:var(--text)}
+li{display:flex;align-items:center;gap:4px}li .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.mini{padding:1px 5px;font-size:11px;line-height:16px;border-radius:4px;opacity:.55}
+li:hover button.mini{opacity:1}button.mini.danger:hover{border-color:#e5484d;color:#e5484d}
 section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px;gap:10px;overflow:hidden}
 #output{flex:1;min-height:0;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
@@ -212,12 +215,40 @@ async function sessions() {
   const r = await apiFetch('/api/sessions'); const data = await r.json();
   const list = $('sessions'); list.textContent = '';
   for (const s of data.sessions) {
-    const li = document.createElement('li'); li.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
+    const li = document.createElement('li');
     li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
+    const label = document.createElement('span'); label.className = 'label';
+    label.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
+    const rename = document.createElement('button'); rename.className = 'mini'; rename.textContent = '✎'; rename.title = 'Rename session';
+    rename.onclick = (e) => { e.stopPropagation(); void renameSession(s); };
+    const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
+    remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
+    li.append(label, rename, remove);
     li.onclick = () => { void openSession(s.id); };
     list.appendChild(li);
   }
   return data.sessions;
+}
+async function renameSession(s) {
+  const title = prompt('New title', s.title);
+  if (title === null) return;
+  const r = await apiFetch('/api/sessions/' + encodeURIComponent(s.id), {method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({title})});
+  if (!r.ok) { setStatus('rename failed: HTTP ' + r.status); return; }
+  setStatus('renamed ' + shortId(s.id));
+  await sessions();
+}
+async function deleteSession(s) {
+  if (!confirm('Delete session ' + shortId(s.id) + '?')) return;
+  const r = await apiFetch('/api/sessions/' + encodeURIComponent(s.id), {method:'DELETE'});
+  if (!r.ok && r.status !== 204) { setStatus('delete failed: HTTP ' + r.status); return; }
+  if (s.id === session) {
+    session = null;
+    try { history.replaceState(null, '', location.pathname); } catch {}
+    $('session-label').textContent = '· new session';
+    finishAssistant(); out.textContent = '';
+  }
+  setStatus('deleted ' + shortId(s.id));
+  await sessions();
 }
 async function openSession(id) {
   rememberSession(id);

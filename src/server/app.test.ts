@@ -371,3 +371,65 @@ test("HTTP run forwards image data URLs and rejects invalid images", async () =>
     await workspace.cleanup();
   }
 });
+
+test("HTTP sessions can be renamed and deleted", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  try {
+    const store = new SessionStore(sessions.root);
+    const harness = new Harness({
+      provider: new ScriptedProvider([]),
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: store,
+    });
+    const server = createBytServer({ harness, sessionStore: store });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const created = await fetch(`${base}/api/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "first" }),
+    });
+    assert.equal(created.status, 201);
+    const meta = (await created.json()) as { id: string };
+
+    const renamed = await fetch(`${base}/api/sessions/${meta.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "renamed" }),
+    });
+    assert.equal(renamed.status, 200);
+    assert.equal(((await renamed.json()) as { title: string }).title, "renamed");
+    assert.equal((await store.loadMeta(meta.id)).title, "renamed");
+
+    const missingTitle = await fetch(`${base}/api/sessions/${meta.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingTitle.status, 400);
+
+    const deleted = await fetch(`${base}/api/sessions/${meta.id}`, { method: "DELETE" });
+    assert.equal(deleted.status, 204);
+    const gone = await fetch(`${base}/api/sessions/${meta.id}`);
+    assert.equal(gone.status, 404);
+    const missing = await fetch(`${base}/api/sessions/${meta.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "x" }),
+    });
+    assert.equal(missing.status, 404);
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});

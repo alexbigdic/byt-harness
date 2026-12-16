@@ -408,3 +408,11 @@ PLAN.md
 - [x] M13.77 大日志取证评测 —— 2026-12-16：新增 `large-log-forensics`：2.6 MB 日志、
   `status=500` 按端点求和，单条最慢请求故意属于另一端点；参考解通过，DeepSeek
   8 turns / 54,476 tokens 通过；共 37 个任务。
+- [x] M13.78 Web 会话重命名/删除 —— 2026-12-16：`SessionStore.rename/remove`，HTTP
+  `PATCH/DELETE /api/sessions/:id`（404/400 处理），Web UI 每项增加 ✎/× 按钮。
+  已用 headless Chrome 验证重命名与删除后列表即时更新。
+- [x] M13.79 DOCX 超链接与图片 —— 2026-12-16：段落/标题/表格内的 `[label](url)` 生成
+  `<w:hyperlink>` + 外部关系 + Hyperlink 样式（非 http(s) 只保留纯文本）；`image` 块读取
+  工作区图片（PNG/JPEG/GIF，≤10 MiB），解析尺寸保持比例，写入 media、关系、drawing XML
+  和 content types。用 python-docx 验证超链接地址与 inline picture 尺寸；新增 5 个测试
+  （共 241 个）。

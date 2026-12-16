@@ -122,6 +122,43 @@ async function handleRequest(
     }
     return;
   }
+  if (
+    (method === "PATCH" || method === "DELETE") &&
+    url.pathname.startsWith("/api/sessions/")
+  ) {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+    if (!id || id.includes("/")) {
+      sendJson(response, 400, { error: "missing session id" });
+      return;
+    }
+    if (activeSessions.has(id)) {
+      sendJson(response, 409, { error: "session is running" });
+      return;
+    }
+    try {
+      if (method === "DELETE") {
+        await options.sessionStore.remove(id);
+        response.writeHead(204, { "cache-control": "no-store" });
+        response.end();
+        return;
+      }
+      const body = await readJson(request, options.maxBodyBytes);
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title) {
+        sendJson(response, 400, { error: "title is required" });
+        return;
+      }
+      sendJson(response, 200, await options.sessionStore.rename(id, title));
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+    }
+    return;
+  }
   if (method === "GET" && url.pathname.startsWith("/api/sessions/")) {
     if (!options.sessionStore) {
       sendJson(response, 400, { error: "sessions are disabled" });

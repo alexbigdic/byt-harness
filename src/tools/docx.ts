@@ -1,9 +1,10 @@
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { buildDocx, type DocxBlock } from "../office/docx-write.js";
+import { buildDocx, type DocxBlock, type DocxImageBlock } from "../office/docx-write.js";
+import { imageInfo } from "../office/image-size.js";
 import { atomicWrite } from "./fs.js";
-import { defineTool, ToolError } from "./types.js";
+import { defineTool, ToolError, type ToolContext } from "./types.js";
 
 const headingLevel = z.union([
   z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6),
@@ -11,7 +12,20 @@ const headingLevel = z.union([
 
 const alignSchema = z.enum(["left", "center", "right", "justify"]);
 
-const blockSchema: z.ZodType<DocxBlock> = z.lazy(() =>
+const imageBlockSchema = z.object({
+  type: z.literal("image"),
+  path: z.string().min(1).describe("Image path relative to the workspace root"),
+  width_inches: z.number().positive().max(9).optional().describe("Display width (default 5)"),
+  height_inches: z.number().positive().max(9).optional().describe("Display height (keeps aspect ratio by default)"),
+  alt: z.string().optional().describe("Alternative text"),
+});
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+type ToolImageBlock = z.infer<typeof imageBlockSchema>;
+type ToolDocxBlock = Exclude<DocxBlock, DocxImageBlock> | ToolImageBlock;
+
+const blockSchema: z.ZodType<ToolDocxBlock> = z.lazy(() =>
   z.discriminatedUnion("type", [
     z.object({ type: z.literal("paragraph"), text: z.string(), align: alignSchema.optional() }),
     z.object({
@@ -29,6 +43,7 @@ const blockSchema: z.ZodType<DocxBlock> = z.lazy(() =>
     }),
     z.object({ type: z.literal("rule") }),
     z.object({ type: z.literal("page_break") }),
+    imageBlockSchema,
   ]),
 );
 
@@ -39,7 +54,7 @@ const schema = z.object({
     .describe(
       "Either plain text (each non-empty line becomes a paragraph) or an array of " +
       "structured blocks: paragraph, heading(level 1-6), bullet(level 0-4), numbered, " +
-      "table(rows, optional header), rule, page_break. Use structured blocks for headings, lists and tables.",
+      "table(rows, optional header), rule, page_break, image(path). Use structured blocks for headings, lists, tables and images.",
     ),
 });
 
@@ -48,7 +63,9 @@ const schema = z.object({
  * The `content` union would then treat it as plain text and silently write the
  * JSON as one paragraph, so recover a valid block array instead.
  */
-export function normalizeDocxContent(content: string | DocxBlock[]): string | DocxBlock[] {
+export function normalizeDocxContent<T extends { type: string }>(
+  content: string | T[],
+): string | T[] {
   if (typeof content !== "string") return content;
   const trimmed = content.trim();
   if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return content;
@@ -60,7 +77,7 @@ export function normalizeDocxContent(content: string | DocxBlock[]): string | Do
   }
   if (!Array.isArray(parsed) || parsed.length === 0) return content;
   const blocks = parsed.filter(
-    (item): item is DocxBlock =>
+    (item): item is T =>
       typeof item === "object" && item !== null && typeof (item as { type?: unknown }).type === "string",
   );
   return blocks.length === parsed.length ? blocks : content;
@@ -94,7 +111,11 @@ export const writeDocxTool = defineTool({
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
     let data: Buffer;
     try {
-      data = buildDocx(normalizeDocxContent(input.content));
+      const content = normalizeDocxContent(input.content);
+      data =
+        typeof content === "string"
+          ? buildDocx(content)
+          : buildDocx(await Promise.all(content.map((block) => toBuilderBlock(block, ctx))));
     } catch (error) {
       throw new ToolError(error instanceof Error ? error.message : String(error));
     }
@@ -106,3 +127,22 @@ export const writeDocxTool = defineTool({
     return `Wrote ${data.length} bytes to ${ctx.workspace.relative(abs)}.`;
   },
 });
+
+async function toBuilderBlock(block: ToolDocxBlock, ctx: ToolContext): Promise<DocxBlock> {
+  if (block.type !== "image") return block;
+  const abs = ctx.workspace.resolve(block.path);
+  const info = await stat(abs).catch(() => null);
+  if (info === null || !info.isFile()) throw new ToolError(`Image not found: ${block.path}`);
+  if (info.size > MAX_IMAGE_BYTES) {
+    throw new ToolError(`Image is too large (${info.size} bytes; max ${MAX_IMAGE_BYTES})`);
+  }
+  const data = await readFile(abs);
+  return {
+    type: "image",
+    data,
+    mime: imageInfo(data).mime,
+    ...(block.width_inches !== undefined ? { widthInches: block.width_inches } : {}),
+    ...(block.height_inches !== undefined ? { heightInches: block.height_inches } : {}),
+    ...(block.alt !== undefined ? { alt: block.alt } : {}),
+  };
+}

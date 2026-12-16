@@ -1,6 +1,16 @@
+import { imageInfo } from "./image-size.js";
 import { createZip } from "./zip-write.js";
 
 export type DocxAlign = "left" | "center" | "right" | "justify";
+
+export interface DocxImageBlock {
+  type: "image";
+  data: Buffer;
+  mime?: "image/png" | "image/jpeg" | "image/gif";
+  widthInches?: number;
+  heightInches?: number;
+  alt?: string;
+}
 
 export type DocxBlock =
   | { type: "paragraph"; text: string; align?: DocxAlign }
@@ -9,11 +19,24 @@ export type DocxBlock =
   | { type: "numbered"; text: string; number?: number }
   | { type: "table"; rows: string[][]; header?: boolean }
   | { type: "rule" }
-  | { type: "page_break" };
+  | { type: "page_break" }
+  | DocxImageBlock;
 
 export type DocxContent = string | DocxBlock[];
 
 const MAX_BLOCKS = 5000;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const EMU_PER_INCH = 914400;
+const REL_HYPERLINK =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
+interface DocxContext {
+  relationships: Array<{ id: string; type: string; target: string; mode?: string }>;
+  media: Array<{ name: string; data: Buffer; mime: string }>;
+  nextRel: number;
+  nextDocPr: number;
+}
 const MAX_TABLE_ROWS = 1000;
 const MAX_TABLE_COLUMNS = 50;
 
@@ -34,7 +57,9 @@ export function buildDocx(content: DocxContent): Buffer {
   if (blocks.length === 0) throw new Error("DOCX needs at least one block");
   if (blocks.length > MAX_BLOCKS) throw new Error(`DOCX block limit is ${MAX_BLOCKS}`);
 
-  const body = blocks.map((block, index) => renderBlock(block, index, blocks)).join("");
+  // rId1 is the styles relationship; links and images are added after it.
+  const ctx: DocxContext = { relationships: [], media: [], nextRel: 2, nextDocPr: 1 };
+  const body = blocks.map((block, index) => renderBlock(block, index, blocks, ctx)).join("");
   return createZip([
     {
       name: "[Content_Types].xml",
@@ -45,6 +70,7 @@ export function buildDocx(content: DocxContent): Buffer {
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        imageContentTypes(ctx) +
         "</Types>",
     },
     {
@@ -61,6 +87,12 @@ export function buildDocx(content: DocxContent): Buffer {
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        ctx.relationships
+          .map(
+            (rel) =>
+              `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${xmlEscape(rel.target)}"${rel.mode ? ` TargetMode="${rel.mode}"` : ""}/>`,
+          )
+          .join("") +
         "</Relationships>",
     },
     {
@@ -71,21 +103,31 @@ export function buildDocx(content: DocxContent): Buffer {
       name: "word/document.xml",
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
+        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
+        ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+        ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+        ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>' +
         body +
         '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>' +
         "</w:body></w:document>",
     },
+    ...ctx.media.map((item) => ({ name: `word/media/${item.name}`, data: item.data })),
   ]);
 }
 
-function renderBlock(block: DocxBlock, index: number, blocks: DocxBlock[]): string {
+function renderBlock(
+  block: DocxBlock,
+  index: number,
+  blocks: DocxBlock[],
+  ctx: DocxContext,
+): string {
   switch (block.type) {
     case "paragraph":
-      return paragraph(inlineRuns(block.text), { align: block.align });
+      return paragraph(inlineRuns(block.text, {}, ctx), { align: block.align });
     case "heading": {
       const level = Math.max(1, Math.min(6, block.level ?? 1));
-      return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level) }), {
+      return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level) }, ctx), {
         style: `Heading${level}`,
         align: block.align,
       });
@@ -93,14 +135,16 @@ function renderBlock(block: DocxBlock, index: number, blocks: DocxBlock[]): stri
     case "bullet": {
       const level = Math.max(0, Math.min(4, block.level ?? 0));
       const marker = ["• ", "  – ", "    · ", "      - ", "        · "][level] ?? "• ";
-      return paragraph(run(marker) + inlineRuns(block.text), { indent: level * 360 });
+      return paragraph(run(marker) + inlineRuns(block.text, {}, ctx), { indent: level * 360 });
     }
     case "numbered": {
       const number = block.number ?? autoNumber(blocks, index);
-      return paragraph(run(`${number}. `) + inlineRuns(block.text), { indent: 0 });
+      return paragraph(run(`${number}. `) + inlineRuns(block.text, {}, ctx), { indent: 0 });
     }
     case "table":
-      return table(block);
+      return table(block, ctx);
+    case "image":
+      return image(block, ctx);
     case "rule":
       return paragraph("", { rule: true });
     case "page_break":
@@ -142,30 +186,46 @@ function run(text: string, options: RunStyle = {}): string {
   return `<w:r>${rPr}<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
 }
 
-/** Parse inline **bold**, *italic* / _italic_, and `code` markers into runs. */
-function inlineRuns(text: string, base: RunStyle = {}): string {
-  const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
-  const parts: Array<{ text: string; style: RunStyle }> = [];
+/**
+ * Parse inline **bold**, *italic* / _italic_, `code` and [label](https://…)
+ * markers into runs. Links become real Word hyperlinks when a context is given.
+ */
+function inlineRuns(text: string, base: RunStyle = {}, ctx?: DocxContext): string {
+  const pattern =
+    /(\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  const parts: string[] = [];
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     const index = match.index ?? 0;
-    if (index > last) parts.push({ text: text.slice(last, index), style: base });
+    if (index > last) parts.push(run(text.slice(last, index), base));
     const token = match[0];
-    if (token.startsWith("**")) {
-      parts.push({ text: token.slice(2, -2), style: { ...base, bold: true } });
+    const label = match[2];
+    const url = match[3];
+    if (label !== undefined && url !== undefined) {
+      if (ctx && /^https?:\/\//.test(url)) {
+        const relId = addRelationship(ctx, REL_HYPERLINK, url, "External");
+        parts.push(
+          `<w:hyperlink r:id="${relId}"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr>` +
+            `<w:t xml:space="preserve">${xmlEscape(label)}</w:t></w:r></w:hyperlink>`,
+        );
+      } else {
+        parts.push(run(`${label} (${url})`, base));
+      }
+    } else if (token.startsWith("**")) {
+      parts.push(run(token.slice(2, -2), { ...base, bold: true }));
     } else if (token.startsWith("__")) {
-      parts.push({ text: token.slice(2, -2), style: { ...base, bold: true } });
+      parts.push(run(token.slice(2, -2), { ...base, bold: true }));
     } else if (token.startsWith("`")) {
-      parts.push({ text: token.slice(1, -1), style: { ...base, code: true } });
+      parts.push(run(token.slice(1, -1), { ...base, code: true }));
     } else if (token.startsWith("*")) {
-      parts.push({ text: token.slice(1, -1), style: { ...base, italic: true } });
+      parts.push(run(token.slice(1, -1), { ...base, italic: true }));
     } else {
-      parts.push({ text: token.slice(1, -1), style: { ...base, italic: true } });
+      parts.push(run(token.slice(1, -1), { ...base, italic: true }));
     }
     last = index + token.length;
   }
-  if (last < text.length) parts.push({ text: text.slice(last), style: base });
-  return parts.map((part) => run(part.text, part.style)).join("");
+  if (last < text.length) parts.push(run(text.slice(last), base));
+  return parts.join("");
 }
 
 function paragraph(
@@ -183,7 +243,7 @@ function paragraph(
   return `<w:p>${pPr}${content}</w:p>`;
 }
 
-function table(block: Extract<DocxBlock, { type: "table" }>): string {
+function table(block: Extract<DocxBlock, { type: "table" }>, ctx: DocxContext): string {
   const rows = block.rows;
   if (rows.length === 0 || rows.length > MAX_TABLE_ROWS) {
     throw new Error(`DOCX table row count must be 1-${MAX_TABLE_ROWS}`);
@@ -198,7 +258,7 @@ function table(block: Extract<DocxBlock, { type: "table" }>): string {
       const cells = Array.from({ length: columns }, (_, columnIndex) => {
         const value = row[columnIndex] ?? "";
         const bold = block.header === true && rowIndex === 0;
-        const cellText = paragraph(inlineRuns(String(value), { bold }));
+        const cellText = paragraph(inlineRuns(String(value), { bold }, ctx));
         return (
           `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${cellText}</w:tc>`
         );
@@ -236,8 +296,66 @@ function buildStyles(): string {
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>' +
+    '<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
     headingStyles +
     "</w:styles>"
+  );
+}
+
+function addRelationship(
+  ctx: DocxContext,
+  type: string,
+  target: string,
+  mode?: string,
+): string {
+  const id = `rId${ctx.nextRel}`;
+  ctx.nextRel += 1;
+  ctx.relationships.push({ id, type, target, ...(mode ? { mode } : {}) });
+  return id;
+}
+
+function imageContentTypes(ctx: DocxContext): string {
+  const seen = new Map<string, string>();
+  for (const item of ctx.media) {
+    const extension = item.name.split(".").pop() ?? "png";
+    seen.set(extension, item.mime);
+  }
+  return [...seen.entries()]
+    .map(([extension, mime]) => `<Default Extension="${extension}" ContentType="${mime}"/>`)
+    .join("");
+}
+
+function image(block: DocxImageBlock, ctx: DocxContext): string {
+  if (block.data.length === 0) throw new Error("image data is empty");
+  if (block.data.length > MAX_IMAGE_BYTES) {
+    throw new Error(`image is too large (${block.data.length} bytes; max ${MAX_IMAGE_BYTES})`);
+  }
+  const info = imageInfo(block.data);
+  const widthInches = block.widthInches ?? 5;
+  const heightInches = block.heightInches ?? (widthInches * info.height) / info.width;
+  if (!(widthInches > 0) || !(heightInches > 0)) throw new Error("invalid image size");
+  if (widthInches > 9 || heightInches > 9) throw new Error("image must fit within a 9 inch page");
+
+  const name = `image${ctx.media.length + 1}.${info.extension}`;
+  ctx.media.push({ name, data: block.data, mime: info.mime });
+  const relId = addRelationship(ctx, REL_IMAGE, `media/${name}`);
+  const cx = Math.round(widthInches * EMU_PER_INCH);
+  const cy = Math.round(heightInches * EMU_PER_INCH);
+  const docPr = ctx.nextDocPr;
+  ctx.nextDocPr += 1;
+  const alt = xmlEscape(block.alt ?? name);
+  return (
+    '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:docPr id="${docPr}" name="Picture ${docPr}" descr="${alt}"/>` +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    "<pic:pic><pic:nvPicPr>" +
+    `<pic:cNvPr id="${docPr}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+    "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
   );
 }
 

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ChatMessage } from "../providers/types.js";
@@ -202,6 +202,24 @@ export class SessionStore {
     const meta = await this.loadMeta(id);
     meta.updatedAt = new Date().toISOString();
     await this.writeMeta(meta);
+  }
+
+  async rename(id: string, title: string): Promise<SessionMeta> {
+    const nextTitle = title.trim();
+    if (!nextTitle) throw new Error("session title must not be empty");
+    const meta = await this.loadMeta(id);
+    const updated: SessionMeta = {
+      ...meta,
+      title: truncate(nextTitle, 80),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.writeMeta(updated);
+    return updated;
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.loadMeta(id);
+    await rm(this.dir(id), { recursive: true, force: true });
   }
 
   dir(id: string): string {
