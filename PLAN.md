@@ -405,3 +405,6 @@ PLAN.md
   DeepSeek V4.1 Flash 6 turns / 42,234 tokens 通过；共 36 个任务。
 - [x] M13.76 XLSX 布尔单元格 —— 2026-12-16：`write_xlsx` 接受 true/false，写成 `t="b"`
   的 1/0 单元格；新增 1 个测试（共 234 个）。
+- [x] M13.77 大日志取证评测 —— 2026-12-16：新增 `large-log-forensics`：2.6 MB 日志、
+  `status=500` 按端点求和，单条最慢请求故意属于另一端点；参考解通过，DeepSeek
+  8 turns / 54,476 tokens 通过；共 37 个任务。
