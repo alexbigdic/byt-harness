@@ -258,6 +258,13 @@ pnpm byt "把 add 的 bug 修掉并跑测试"
 pnpm byt --base-url http://127.0.0.1:8080/v1 --model local "hi"
 ```
 
+Anthropic Messages API（原生适配器，含工具调用与图片）：
+
+```bash
+ANTHROPIC_API_KEY=... pnpm byt --provider anthropic --model claude-sonnet-4-5 "hi"
+# --base-url 默认 https://api.anthropic.com/v1
+```
+
 从标准输入读取 prompt：
 
 ```bash

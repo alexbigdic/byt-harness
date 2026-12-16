@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadConfig, requireApiKeyForRemote, type ConfigOverrides } from "../config.js";
-import { openCodeSessionHeaders, OpenAIProvider } from "../providers/openai.js";
+import { createProvider } from "../providers/index.js";
 import { discoverEvalTasks, runEvalSuite, type EvalReport } from "./runner.js";
 
 const EVAL_HELP = `Usage: byt eval [options]
@@ -142,10 +142,12 @@ export async function evalMain(argv: string[]): Promise<number> {
 
   const reports: EvalReport[] = [];
   for (let i = 0; i < repeat; i += 1) {
-    const provider = new OpenAIProvider({
+    const provider = createProvider({
+      kind: config.provider,
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
-      extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
+      sessionId: randomUUID(),
+      maxTokens: config.maxTokens,
     });
     reports.push(await runEvalSuite(tasks, {
       provider,

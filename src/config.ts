@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import type { ProviderKind } from "./providers/index.js";
+import { isProviderKind } from "./providers/index.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface FileConfig {
+  provider?: ProviderKind;
   apiKey?: string;
   baseUrl?: string;
   model?: string;
@@ -15,6 +18,7 @@ export interface FileConfig {
 }
 
 export interface ConfigOverrides {
+  provider?: ProviderKind;
   apiKey?: string;
   baseUrl?: string;
   model?: string;
@@ -27,6 +31,7 @@ export interface ConfigOverrides {
 }
 
 export interface Config {
+  provider: ProviderKind;
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -46,6 +51,7 @@ export class ConfigError extends Error {
 }
 
 export const DEFAULT_BASE_URL = "https://api.openai.com/v1";
+export const ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1";
 export const DEFAULT_MODEL = "gpt-4o-mini";
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
 export const DEFAULT_SYSTEM_PROMPT =
@@ -99,9 +105,16 @@ export function resolveConfig(input: {
   const env = input.env ?? process.env;
   const overrides = input.overrides ?? {};
 
+  const providerValue = pick(overrides.provider, env.BYT_PROVIDER, file.provider) ?? "openai";
+  if (!isProviderKind(providerValue)) {
+    throw new ConfigError(`provider must be openai or anthropic, got "${providerValue}"`);
+  }
+  const provider: ProviderKind = providerValue;
   const apiKey =
-    pick(overrides.apiKey, env.BYT_API_KEY, env.OPENAI_API_KEY, file.apiKey) ?? "";
-  const baseUrl = pick(overrides.baseUrl, env.BYT_BASE_URL, file.baseUrl) ?? DEFAULT_BASE_URL;
+    pick(overrides.apiKey, env.BYT_API_KEY, env.OPENAI_API_KEY, env.ANTHROPIC_API_KEY, file.apiKey) ?? "";
+  const baseUrl =
+    pick(overrides.baseUrl, env.BYT_BASE_URL, file.baseUrl) ??
+    (provider === "anthropic" ? ANTHROPIC_DEFAULT_BASE_URL : DEFAULT_BASE_URL);
   const model = pick(overrides.model, env.BYT_MODEL, file.model) ?? DEFAULT_MODEL;
   const systemPrompt =
     pick(overrides.systemPrompt, env.BYT_SYSTEM_PROMPT, file.systemPrompt) ?? DEFAULT_SYSTEM_PROMPT;
@@ -142,6 +155,7 @@ export function resolveConfig(input: {
   }
 
   return {
+    provider,
     apiKey,
     baseUrl,
     model,
@@ -170,7 +184,12 @@ export function requireApiKeyForRemote(config: Config): void {
   } catch {
     return;
   }
-  if (host === "api.openai.com" || host.endsWith(".openai.com")) {
+  if (
+    host === "api.openai.com" ||
+    host.endsWith(".openai.com") ||
+    host === "api.anthropic.com" ||
+    host.endsWith(".anthropic.com")
+  ) {
     throw new ConfigError(
       "No API key configured. Set BYT_API_KEY (or OPENAI_API_KEY), pass --api-key, " +
         "or add \"apiKey\" to ~/.byt-harness/config.json.",

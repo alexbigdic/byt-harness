@@ -33,6 +33,14 @@ export {
   ProviderHttpError,
   type OpenAIProviderOptions,
 } from "./providers/openai.js";
+export {
+  createProvider,
+  AnthropicProvider,
+  isProviderKind,
+  PROVIDER_KINDS,
+  type ProviderKind,
+} from "./providers/index.js";
+export type { AnthropicProviderOptions } from "./providers/anthropic.js";
 export type {
   ChatMessage,
   ChatRequest,

@@ -20,6 +20,7 @@ Usage:
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)
+      --provider <name>    API flavor: openai (default) or anthropic
       --base-url <url>     OpenAI-compatible API base URL
       --api-key <key>      API key (prefer BYT_API_KEY)
       --system <text>      System prompt
@@ -51,7 +52,7 @@ Options:
   -v, --version            Show version
 
 Environment:
-  BYT_API_KEY, BYT_BASE_URL, BYT_MODEL, BYT_SYSTEM_PROMPT,
+  BYT_API_KEY, BYT_BASE_URL, BYT_MODEL, BYT_PROVIDER, BYT_SYSTEM_PROMPT,
   BYT_MAX_TOKENS, BYT_MAX_TOTAL_TOKENS, BYT_TEMPERATURE, BYT_CONTEXT_WINDOW,
   BYT_CONFIG_PATH,
   BYT_SESSIONS_DIR
@@ -158,6 +159,15 @@ export function parseArgs(argv: string[]): ParsedArgs {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
         overrides.model = value;
+        break;
+      }
+      case "--provider": {
+        const value = takeValue();
+        if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
+        if (value !== "openai" && value !== "anthropic") {
+          return { kind: "error", message: `--provider must be openai or anthropic, got "${value}"` };
+        }
+        overrides.provider = value;
         break;
       }
       case "--base-url": {

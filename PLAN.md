@@ -416,3 +416,8 @@ PLAN.md
   工作区图片（PNG/JPEG/GIF，≤10 MiB），解析尺寸保持比例，写入 media、关系、drawing XML
   和 content types。用 python-docx 验证超链接地址与 inline picture 尺寸；新增 5 个测试
   （共 241 个）。
+- [x] M13.80 Anthropic provider 适配器 —— 2026-12-16：`--provider openai|anthropic`
+  （`BYT_PROVIDER`/配置项 `provider`），把内部 OpenAI 风格消息转换为 Messages API
+  （system 提取、tool_use/tool_result、图片 base64、tools → input_schema），解析
+  Anthropic SSE（text_delta、input_json_delta、usage、stop_reason 映射）；新增 3 个测试
+  （共 244 个）。IDE 集成未做，按「或」选择了 provider 适配器。

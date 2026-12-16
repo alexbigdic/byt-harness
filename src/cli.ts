@@ -19,7 +19,7 @@ import {
 } from "./config.js";
 import { Harness } from "./harness.js";
 import { PermissionGate, type Approval, type PermissionRequest } from "./permissions.js";
-import { openCodeSessionHeaders, OpenAIProvider } from "./providers/openai.js";
+import { createProvider } from "./providers/index.js";
 import type { ChatMessage, Usage } from "./providers/types.js";
 import { repairHistory } from "./session/history.js";
 import { replayTrace } from "./session/replay.js";
@@ -180,10 +180,12 @@ async function main(argv: string[]): Promise<number> {
 
   const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
-  const provider = new OpenAIProvider({
+  const provider = createProvider({
+    kind: config.provider,
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
-    extraHeaders: openCodeSessionHeaders(config.baseUrl, sessionId ?? randomUUID()),
+    sessionId: sessionId ?? randomUUID(),
+    maxTokens: config.maxTokens,
   });
   const registry = createDefaultRegistry(skills);
   try {

@@ -7,7 +7,7 @@ import {
   requireApiKeyForRemote,
   type ConfigOverrides,
 } from "./config.js";
-import { OpenAIProvider, openCodeSessionHeaders } from "./providers/openai.js";
+import { createProvider } from "./providers/index.js";
 import { SessionStore, type LoadedSession } from "./session/store.js";
 import { analyzeSessions } from "./skills-learning.js";
 import { generateSkillDraft } from "./skills-draft-generator.js";
@@ -248,10 +248,12 @@ export async function learnMain(argv: string[]): Promise<number> {
     process.stderr.write(`byt: ${error instanceof ConfigError ? error.message : String(error)}\n`);
     return 1;
   }
-  const provider = new OpenAIProvider({
+  const provider = createProvider({
+    kind: config.provider,
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
-    extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
+    sessionId: randomUUID(),
+    maxTokens: config.maxTokens,
   });
   const autoApproveThreshold = resolveAutoApproveThreshold(
     parsed,

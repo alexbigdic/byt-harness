@@ -4,7 +4,7 @@ import { ConfigError, loadConfig, requireApiKeyForRemote } from "../config.js";
 import { Harness } from "../harness.js";
 import { buildSystemPrompt } from "../agent/prompt.js";
 import { PermissionGate, type PermissionMode } from "../permissions.js";
-import { OpenAIProvider, openCodeSessionHeaders } from "../providers/openai.js";
+import { createProvider } from "../providers/index.js";
 import { SessionStore } from "../session/store.js";
 import { createDefaultRegistry } from "../tools/index.js";
 import { registerToolPlugins } from "../tools/plugin.js";
@@ -219,10 +219,12 @@ export async function serveMain(argv: string[]): Promise<number> {
     return 2;
   }
   const gate = new PermissionGate({ mode: permissionMode, allowPatterns: allow });
-  const provider = new OpenAIProvider({
+  const provider = createProvider({
+    kind: config.provider,
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
-    extraHeaders: openCodeSessionHeaders(config.baseUrl, randomUUID()),
+    sessionId: randomUUID(),
+    maxTokens: config.maxTokens,
   });
   const harness = new Harness({
     provider,
