@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**35 个评测任务全量 35/35；209 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；251 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 209 个测试
+pnpm test        # 251 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -491,8 +491,8 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
-2026-12-15 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：35/35 通过，
-1,310,676 tokens，195.7s（`-j 3` 并行，seatbelt 沙箱下；包含图像、Web、git、LSP 工具后）。
+2026-12-17 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：38/38 通过，
+1,698,468 tokens，162.1s（`-j 3` 并行，seatbelt 沙箱下）。
 之后新增的 `extract-module` 单独验证 1/1（6 turns，42,234 tokens，21.3s）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动

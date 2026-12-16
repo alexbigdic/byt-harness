@@ -435,3 +435,6 @@ PLAN.md
   metrics.json，再用 `write_docx` 生成含标题/段落/表格的报告；setup 生成确定性日志，
   verify 精确比对指标与 DOCX 结构。参考解通过，DeepSeek 8 turns / 87,410 tokens 通过；
   共 38 个任务。
+- [x] M13.84 38 任务全量验收 —— 2026-12-17：新增 Anthropic 适配器、Office 样式/图表/
+  图片、长期记忆、两个更难评测后，全量 38/38 通过，1,698,468 tokens / 162.1s（`-j 3`）；
+  基线同步。

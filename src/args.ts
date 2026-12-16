@@ -17,6 +17,7 @@ Usage:
   byt init [--base-url <url>] [--model <name>] [--api-key <key>] [--force]
   byt export [options] <id> | --latest
   byt sessions [options]            List recent sessions
+  byt memory <list|add|search|remove> [options]
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)
