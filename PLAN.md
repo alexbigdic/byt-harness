@@ -400,3 +400,6 @@ PLAN.md
   新增 1 个测试（共 233 个），并用 headless Chrome + 真实模型验证渲染结果。
 - [x] M13.74 serve 参数对齐 —— 2026-12-15：`byt serve` 支持 `--plugin` 与 `--lsp`，
   help 补齐 `--no-sandbox`；非法 `--lsp` 值与插件加载失败都返回退出码 2 并说明原因。
+- [x] M13.75 更难的跨文件评测 —— 2026-12-16：新增 `extract-module`：三个模块重复实现
+  `formatMoney` 且一份有 bug，要求提取共享实现并 re-export 同一函数对象；参考解通过，
+  DeepSeek V4.1 Flash 6 turns / 42,234 tokens 通过；共 36 个任务。

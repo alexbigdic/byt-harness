@@ -55,6 +55,8 @@ PPTX 表格/备注、跨文档对账）。
   再用 `write_docx` 生成分区域汇总；13 turns / 84,027 tokens。
 - `multi-file-orders`：`money.js`/`pricing.js`/`orders.js`/`report.js` 四层管线，修复百分比、
   税、库存扣减、状态和报表；10 turns / 56,443 tokens。
+- `extract-module`：三个模块各自复制了一份 `formatMoney` 且其中一份是错的，需要提取到
+  `src/shared/money.js` 并让三者 re-export 同一个函数对象；6 turns / 42,234 tokens。
 
 任务仍有饱和迹象（33/33）；下一步应引入更长的多阶段任务，并把真实失败轨迹（测试日志）
 作为上下文，而不是只给绿色测试。

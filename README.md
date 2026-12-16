@@ -461,12 +461,13 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 35 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+当前 36 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
 2026-12-15 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：35/35 通过，
 1,310,676 tokens，195.7s（`-j 3` 并行，seatbelt 沙箱下；包含图像、Web、git、LSP 工具后）。
+之后新增的 `extract-module` 单独验证 1/1（6 turns，42,234 tokens，21.3s）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。
