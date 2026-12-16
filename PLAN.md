@@ -430,3 +430,8 @@ PLAN.md
   BM25-lite 词法检索、损坏行跳过、容量上限），`memory_save/search/forget` 工具，
   `byt memory list/add/search/remove` CLI，`BYT_MEMORY_PATH` 可覆盖路径。已用真实模型
   跨进程验证「保存 → 新会话检索」；新增 5 个测试（共 251 个）。
+- [x] M13.83 多阶段事故复盘评测 —— 2026-12-16：新增 `incident-postmortem`：可见失败测试
+  暴露 3 个 bug（FATAL 漏计、峰值分钟与错误码的并列排序），修复后运行脚本写
+  metrics.json，再用 `write_docx` 生成含标题/段落/表格的报告；setup 生成确定性日志，
+  verify 精确比对指标与 DOCX 结构。参考解通过，DeepSeek 8 turns / 87,410 tokens 通过；
+  共 38 个任务。

@@ -59,6 +59,8 @@ PPTX 表格/备注、跨文档对账）。
   `src/shared/money.js` 并让三者 re-export 同一个函数对象；6 turns / 42,234 tokens。
 - `large-log-forensics`：约 2.6 MB 访问日志里按 `status=500` 聚合，找出总耗时最高的端点并写出
   精确 JSON；单条最慢请求属于另一个端点，必须真正求和；8 turns / 54,476 tokens。
+- `incident-postmortem`：修复有 3 个失败测试的分析脚本（漏计 FATAL、并列时的排序），再运行脚本
+  写出 metrics.json，并用 `write_docx` 生成带标题/段落/表格的事故报告；8 turns / 87,410 tokens。
 
 任务仍有饱和迹象（33/33）；下一步应引入更长的多阶段任务，并把真实失败轨迹（测试日志）
 作为上下文，而不是只给绿色测试。
