@@ -403,3 +403,5 @@ PLAN.md
 - [x] M13.75 更难的跨文件评测 —— 2026-12-16：新增 `extract-module`：三个模块重复实现
   `formatMoney` 且一份有 bug，要求提取共享实现并 re-export 同一函数对象；参考解通过，
   DeepSeek V4.1 Flash 6 turns / 42,234 tokens 通过；共 36 个任务。
+- [x] M13.76 XLSX 布尔单元格 —— 2026-12-16：`write_xlsx` 接受 true/false，写成 `t="b"`
+  的 1/0 单元格；新增 1 个测试（共 234 个）。

@@ -12,7 +12,7 @@ export interface XlsxFormulaCell {
   value?: string | number;
 }
 
-export type XlsxCell = string | number | null | XlsxFormulaCell;
+export type XlsxCell = string | number | boolean | null | XlsxFormulaCell;
 
 export interface XlsxRowsInput {
   sheet?: string;
@@ -160,6 +160,9 @@ function renderRows(rows: XlsxCell[][]): string {
           if (typeof value === "number") {
             if (!Number.isFinite(value)) throw new Error(`Invalid number at ${ref}`);
             return `<c r="${ref}"><v>${value}</v></c>`;
+          }
+          if (typeof value === "boolean") {
+            return `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
           }
           return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
         })

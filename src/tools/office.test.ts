@@ -261,3 +261,25 @@ test("write_xlsx sizes columns from content and honors explicit widths", async (
     await temp.cleanup();
   }
 });
+
+test("write_xlsx stores booleans as boolean cells", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeXlsxTool.execute(
+      { path: "flags.xlsx", rows: [["enabled", true], ["disabled", false]] },
+      ctx,
+    );
+    const xml = readZipEntries(await readFile(join(temp.root, "flags.xlsx")))
+      .get("xl/worksheets/sheet1.xml")!
+      .toString("utf8");
+    assert.match(xml, /<c r="B1" t="b"><v>1<\/v><\/c>/);
+    assert.match(xml, /<c r="B2" t="b"><v>0<\/v><\/c>/);
+  } finally {
+    await temp.cleanup();
+  }
+});

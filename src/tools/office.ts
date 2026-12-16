@@ -13,7 +13,7 @@ const formulaCellSchema = z.object({
     .optional()
     .describe("Optional cached result for readers that do not recalculate"),
 });
-const cellSchema = z.union([z.string(), z.number(), z.null(), formulaCellSchema]);
+const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null(), formulaCellSchema]);
 const rowsSchema = z.preprocess(parseJsonArray, z.array(z.array(cellSchema)).min(1));
 const sheetSchema = z.object({
   sheet: z.string().optional().describe("Worksheet name"),
