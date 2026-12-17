@@ -27,6 +27,7 @@ const styleSchema = z.object({
 const styledCellSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
   style: styleSchema.optional(),
+  link: z.string().url().startsWith("http").optional().describe("External hyperlink target"),
 });
 const cellSchema = z.union([
   z.string(),
@@ -54,6 +55,8 @@ const sheetSchema = z.object({
   rows: rowsSchema
     .describe("Row-major cells: strings, numbers, null for empty, or {formula, value?} for a formula"),
   chart: chartSchema.optional().describe("Optional bar/line/pie chart anchored on this sheet"),
+  merges: z.array(z.string()).optional().describe('Merged ranges such as ["A1:C1"]'),
+  freeze: z.string().optional().describe('Freeze panes at a cell such as "A2" or "B2"'),
 });
 const legacySchema = z.object({
   path: z.string().min(1).describe("Destination .xlsx path relative to the workspace"),

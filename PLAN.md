@@ -453,3 +453,6 @@ PLAN.md
   `subq-savant-1.4-free`（OpenCode Go 端点可用）；全量 38/38 通过，1,753,417 tokens /
   470.3s（`-j 3`），基线文档更新。Web UI 的 Markdown 渲染新增表格（thead/tbody、
   单元格内联格式），并补充样式。
+- [x] M13.89 XLSX 超链接/合并/冻结窗格 —— 2026-12-18：`write_xlsx` 单元格支持
+  `link`（外部关系，与图表共用 sheet rels 且 rId 不冲突）、每表 `merges` 与 `freeze`；
+  用 openpyxl 验证超链接目标、合并范围和 `freeze_panes`；新增 1 个测试（共 260 个）。

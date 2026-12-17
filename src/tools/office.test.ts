@@ -339,3 +339,47 @@ test("write_xlsx applies styles, widths and a chart", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_xlsx adds hyperlinks, merged cells and frozen panes", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeXlsxTool.execute(
+      {
+        path: "linked.xlsx",
+        sheets: [
+          {
+            sheet: "Links",
+            freeze: "B2",
+            merges: ["A1:C1"],
+            rows: [
+              [{ value: "Site", link: "https://example.com/docs" }, "Value"],
+              ["alpha", 1],
+            ],
+            chart: {
+              type: "line",
+              categories: ["a"],
+              values: [1],
+              position: "E2",
+            },
+          },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "linked.xlsx")));
+    const sheet = entries.get("xl/worksheets/sheet1.xml")!.toString("utf8");
+    assert.match(sheet, /<mergeCells count="1"><mergeCell ref="A1:C1"\/><\/mergeCells>/);
+    assert.match(sheet, /<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"\/>/);
+    assert.match(sheet, /<hyperlink ref="A1" r:id="rId2"\/>/);
+    const rels = entries.get("xl/worksheets/_rels/sheet1.xml.rels")!.toString("utf8");
+    assert.match(rels, /Id="rId1"[^>]*relationships\/drawing/);
+    assert.match(rels, /Id="rId2"[^>]*relationships\/hyperlink" Target="https:\/\/example\.com\/docs" TargetMode="External"/);
+  } finally {
+    await temp.cleanup();
+  }
+});

@@ -27,6 +27,8 @@ export interface XlsxCellStyle {
 export interface XlsxStyledCell {
   value: string | number | boolean | null;
   style?: XlsxCellStyle;
+  /** External hyperlink target (https://...). */
+  link?: string;
 }
 
 export type XlsxCell = string | number | boolean | null | XlsxFormulaCell | XlsxStyledCell;
@@ -46,6 +48,10 @@ export interface XlsxSheet {
   rows: XlsxCell[][];
   column_widths?: number[];
   chart?: XlsxChart;
+  /** Merged ranges such as ["A1:C1"] (Excel A1 notation). */
+  merges?: string[];
+  /** Freeze panes at this cell, e.g. "A2" or "B2". */
+  freeze?: string;
 }
 
 export interface XlsxInput {
@@ -205,16 +211,64 @@ function buildSheet(sheet: XlsxSheet & { name: string }, styles: StyleTable): st
           )
           .join("")}</cols>`
       : "";
+  const links = sheetLinks(sheet);
+  const linkBase = sheet.chart ? 1 : 0;
+  const hyperlinks =
+    links.length > 0
+      ? `<hyperlinks>${links
+          .map((link, index) => `<hyperlink ref="${link.ref}" r:id="rId${linkBase + index + 1}"/>`)
+          .join("")}</hyperlinks>`
+      : "";
+  const merges =
+    sheet.merges && sheet.merges.length > 0
+      ? `<mergeCells count="${sheet.merges.length}">${sheet.merges
+          .map((range) => `<mergeCell ref="${range}"/>`)
+          .join("")}</mergeCells>`
+      : "";
   const drawing = sheet.chart ? '<drawing r:id="rId1"/>' : "";
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    sheetViews(sheet.freeze) +
     cols +
     `<sheetData>${rowsXml}</sheetData>` +
+    merges +
+    hyperlinks +
     drawing +
     "</worksheet>"
   );
+}
+
+function sheetLinks(sheet: XlsxSheet): Array<{ ref: string; target: string }> {
+  const links: Array<{ ref: string; target: string }> = [];
+  sheet.rows.forEach((row, rowIndex) => {
+    row.forEach((cell, columnIndex) => {
+      if (typeof cell === "object" && cell !== null && "link" in cell && cell.link) {
+        links.push({ ref: `${columnName(columnIndex + 1)}${rowIndex + 1}`, target: cell.link });
+      }
+    });
+  });
+  return links;
+}
+
+function sheetViews(freeze: string | undefined): string {
+  if (!freeze) return "";
+  const match = /^([A-Z]+)([0-9]+)$/.exec(freeze);
+  if (!match) throw new Error(`Invalid freeze cell: ${freeze}`);
+  const xSplit = columnNumber(match[1]!) - 1;
+  const ySplit = Number(match[2]) - 1;
+  const active = xSplit > 0 && ySplit > 0 ? "bottomRight" : ySplit > 0 ? "bottomLeft" : "topRight";
+  const pane =
+    `<pane${xSplit > 0 ? ` xSplit="${xSplit}"` : ""}${ySplit > 0 ? ` ySplit="${ySplit}"` : ""}` +
+    ` topLeftCell="${freeze}" activePane="${active}" state="frozen"/>`;
+  return `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>`;
+}
+
+function columnNumber(name: string): number {
+  let value = 0;
+  for (const char of name) value = value * 26 + (char.charCodeAt(0) - 64);
+  return value;
 }
 
 function renderCell(
@@ -405,14 +459,26 @@ function sheetRelationships(sheets: Array<XlsxSheet & { name: string }>): Array<
   const parts: Array<{ name: string; data: string }> = [];
   let drawing = 0;
   for (const [index, sheet] of sheets.entries()) {
-    if (!sheet.chart) continue;
-    drawing += 1;
+    const links = sheetLinks(sheet);
+    if (!sheet.chart && links.length === 0) continue;
+    const relationships: string[] = [];
+    if (sheet.chart) {
+      drawing += 1;
+      relationships.push(
+        `<Relationship Id="rId${relationships.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${drawing}.xml"/>`,
+      );
+    }
+    for (const link of links) {
+      relationships.push(
+        `<Relationship Id="rId${relationships.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(link.target)}" TargetMode="External"/>`,
+      );
+    }
     parts.push({
       name: `xl/worksheets/_rels/sheet${index + 1}.xml.rels`,
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${drawing}.xml"/>` +
+        relationships.join("") +
         "</Relationships>",
     });
   }
