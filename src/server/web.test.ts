@@ -56,6 +56,10 @@ test("web UI renders assistant Markdown safely", () => {
   );
   assert.equal(renderMarkdown("[x](javascript:alert(1))"), "<p>x (javascript:alert(1))</p>");
   assert.equal(
+    renderMarkdown("| Name | Value |\n| --- | --- |\n| a | 1 |"),
+    "<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>a</td><td>1</td></tr></tbody></table>",
+  );
+  assert.equal(
     renderMarkdown("[docs](https://example.com/a)"),
     '<p><a href="https://example.com/a" target="_blank" rel="noreferrer">docs</a></p>',
   );

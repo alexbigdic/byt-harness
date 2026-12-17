@@ -36,7 +36,9 @@ pnpm eval \
   --repeat 3
 ```
 
-2026-12-17 基线：**38/38 通过**；1,698,468 tokens，162.1s（`-j 3` 并行）。
+当前测试模型：**SubQ Savant 1.4 Free**（`subq-savant-1.4-free`）：
+2026-12-17 **38/38 通过**；1,753,417 tokens，470.3s（`-j 3` 并行）。
+历史基线（`deepseek-v4.1-flash`）：38/38 通过；1,698,468 tokens，162.1s。
 包含 12 个 Office 任务（DOCX/XLSX/PPTX 读取与富文本创建、XLSX 公式/多工作表、
 PPTX 表格/备注、跨文档对账）。
 

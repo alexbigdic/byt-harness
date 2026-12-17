@@ -449,3 +449,7 @@ PLAN.md
   recall@3 ≥ 0.9 且 MRR ≥ 0.75（实测 0.95 / 0.95）。新增 4 个测试（共 259 个）。
 - [x] M13.87 合并记忆的提示 —— 2026-12-17：CLI 与 `memory_save` 在近似重复被合并时显示
   `Updated <id>` 而不是 `Saved <id>`，标签并集可见。
+- [x] M13.88 SubQ Savant 模型验证与 Web 表格渲染 —— 2026-12-17：用户指定测试模型
+  `subq-savant-1.4-free`（OpenCode Go 端点可用）；全量 38/38 通过，1,753,417 tokens /
+  470.3s（`-j 3`），基线文档更新。Web UI 的 Markdown 渲染新增表格（thead/tbody、
+  单元格内联格式），并补充样式。

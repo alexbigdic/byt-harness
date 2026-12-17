@@ -142,6 +142,14 @@ function renderMarkdown(text) {
       html.push('<pre class="code"><code>' + escapeHtml((closed ? body.slice(0, -1) : body).join('\\n')) + '</code></pre>');
       continue;
     }
+    const isTableRow = (line) => line.trim().startsWith('|') && line.trim().endsWith('|');
+    if (lines.length >= 2 && lines.every(isTableRow) && /^[|: -]+$/.test(lines[1].trim()) && lines[1].includes('-')) {
+      const cells = (line) => line.trim().slice(1, -1).split('|').map((cell) => inline(cell.trim()));
+      const header = cells(lines[0]);
+      const rows = lines.slice(2).map(cells);
+      html.push('<table><thead><tr>' + header.map((cell) => '<th>' + cell + '</th>').join('') + '</tr></thead><tbody>' + rows.map((row) => '<tr>' + row.map((cell) => '<td>' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
     if (lines.every((line) => line.startsWith('- ') || line.startsWith('* '))) {
       html.push('<ul>' + lines.map((line) => '<li>' + inline(line.slice(2)) + '</li>').join('') + '</ul>');
       continue;

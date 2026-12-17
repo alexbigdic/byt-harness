@@ -492,8 +492,10 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
-2026-12-17 基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：38/38 通过，
-1,698,468 tokens，162.1s（`-j 3` 并行，seatbelt 沙箱下）。
+当前测试模型：**SubQ Savant 1.4 Free**（`subq-savant-1.4-free`）：2026-12-17 全量 38/38 通过，
+1,753,417 tokens，470.3s（`-j 3` 并行，seatbelt 沙箱下）。
+历史基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：38/38 通过，
+1,698,468 tokens，162.1s。
 之后新增的 `extract-module` 单独验证 1/1（6 turns，42,234 tokens，21.3s）。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
