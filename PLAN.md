@@ -447,3 +447,5 @@ PLAN.md
   `workspace_search` 工具（按 Workspace 实例缓存索引、路径 jail、返回片段与分数）。
   新增检索评测集 `evals/retrieval`（12 篇文档、20 条中英文查询），测试断言
   recall@3 ≥ 0.9 且 MRR ≥ 0.75（实测 0.95 / 0.95）。新增 4 个测试（共 259 个）。
+- [x] M13.87 合并记忆的提示 —— 2026-12-17：CLI 与 `memory_save` 在近似重复被合并时显示
+  `Updated <id>` 而不是 `Saved <id>`，标签并集可见。

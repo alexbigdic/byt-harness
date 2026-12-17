@@ -23,7 +23,7 @@ export const memorySaveTool = defineTool({
       tags: input.tags ?? [],
       workspace: ctx.workspace.root,
     });
-    return `Saved ${record.id}${record.tags.length ? ` (tags: ${record.tags.join(", ")})` : ""}.`;
+    return `${record.merged ? "Updated" : "Saved"} ${record.id}${record.tags.length ? ` (tags: ${record.tags.join(", ")})` : ""}.`;
   },
 });
 

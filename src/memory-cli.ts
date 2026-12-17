@@ -64,7 +64,7 @@ export async function memoryMain(argv: string[]): Promise<number> {
       return 2;
     }
     const record = await store.add({ text, tags, workspace: workspace ?? null });
-    process.stdout.write(`${json ? JSON.stringify(record) : `Saved ${record.id}.`}\n`);
+    process.stdout.write(`${json ? JSON.stringify(record) : `${record.merged ? "Updated" : "Saved"} ${record.id}.`}\n`);
     return 0;
   }
 
