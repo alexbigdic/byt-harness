@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { DocumentIndex } from "../index/document-index.js";
 import type { LspServerCommand } from "../lsp/servers.js";
 import type { MemoryStore } from "../memory/store.js";
 import type { Workspace } from "../workspace.js";
@@ -29,6 +30,8 @@ export interface ToolContext {
   workspace: Workspace;
   signal: AbortSignal;
   todos: TodoStore;
+  /** Optional per-run workspace index; tools may create one lazily. */
+  documentIndex?: DocumentIndex;
   /** Optional child-agent runner, normally supplied by the CLI. */
   runSubagent?: (request: SubagentRequest) => Promise<SubagentResult>;
   /** Long-term memory store; the memory tools fall back to the default path. */

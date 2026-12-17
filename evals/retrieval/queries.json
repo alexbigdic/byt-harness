@@ -1,0 +1,82 @@
+[
+  {
+    "query": "how do I roll back a deployment to the previous tag",
+    "expected": "docs/deploy.md"
+  },
+  {
+    "query": "approval prompt always remembers the permission key",
+    "expected": "docs/permissions.md"
+  },
+  {
+    "query": "network access blocked in the command sandbox",
+    "expected": "docs/sandbox.md"
+  },
+  {
+    "query": "resume a session by short id prefix",
+    "expected": "docs/sessions.md"
+  },
+  {
+    "query": "context compaction summary token budget",
+    "expected": "docs/context.md"
+  },
+  {
+    "query": "记忆检索 中文分词",
+    "expected": "docs/memory.md"
+  },
+  {
+    "query": "xlsx 列宽 单元格样式 图表",
+    "expected": "docs/office.md"
+  },
+  {
+    "query": "clangd definition hover diagnostics",
+    "expected": "docs/lsp.md"
+  },
+  {
+    "query": "web ui paste image thumbnail",
+    "expected": "docs/web.md"
+  },
+  {
+    "query": "anthropic tool_use tool_result conversion",
+    "expected": "docs/providers.md"
+  },
+  {
+    "query": "eval tasks run in parallel with jobs",
+    "expected": "docs/evals.md"
+  },
+  {
+    "query": "tui approval panel diff preview",
+    "expected": "docs/tui.md"
+  },
+  {
+    "query": "retry 429 with exponential backoff",
+    "expected": "docs/providers.md"
+  },
+  {
+    "query": "export a session to markdown",
+    "expected": "docs/sessions.md"
+  },
+  {
+    "query": "prevent the shell from reading ssh keys",
+    "expected": "docs/sandbox.md"
+  },
+  {
+    "query": "why was my write denied without a prompt",
+    "expected": "docs/permissions.md"
+  },
+  {
+    "query": "restore an old conversation",
+    "expected": "docs/sessions.md"
+  },
+  {
+    "query": "bold header and number format in excel",
+    "expected": "docs/office.md"
+  },
+  {
+    "query": "server requires a bearer token",
+    "expected": "docs/web.md"
+  },
+  {
+    "query": "中文记忆搜索为什么搜不到",
+    "expected": "docs/memory.md"
+  }
+]
