@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；251 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；259 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 251 个测试
+pnpm test        # 259 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -291,7 +291,7 @@ pnpm byt --lsp cpp=clangd --lsp rs=rust-analyzer "修复 main.cpp 的编译错�
 内置工具：`read_file`、`write_file`、`write_docx`、`write_xlsx`、`write_pptx`、
 `edit_file`、`list_dir`、`glob`、`grep`、`run_command`、`todo_write`、`subagent`、
 `read_tool_output`、`fetch_url`、`web_search`、`git_info`、`git_change`、`lsp`、
-`memory_save`、`memory_search`、`memory_forget`。
+`memory_save`、`memory_search`、`memory_forget`、`workspace_search`。
 普通文件路径都被限制在工作区内（含 symlink 解析）；`read_tool_output` 只能读取当前会话的
 artifact 目录。`write_docx` 用纯文本生成简单 Word
 （每行一个段落）；`write_xlsx` 用行/列数据生成 Excel（可多工作表、自动列宽、单元格样式
@@ -394,7 +394,8 @@ confidence = (runs / (runs + 1)) × (0.6 + 0.4 × runs / successfulSessions)
 ## 长期记忆
 
 `memory_save` / `memory_search` / `memory_forget` 让 agent 跨会话记住事实、偏好与决定；
-检索是本地词法排序（BM25 风格），不依赖嵌入模型或网络。也可以用 CLI 管理：
+检索是本地 BM25（中文字符二元组、轻量词干化、停用词），不依赖嵌入模型或网络。
+近似重复的记忆会合并，较新的记忆在同等相关度下优先。也可以用 CLI 管理：
 
 ```bash
 byt memory list

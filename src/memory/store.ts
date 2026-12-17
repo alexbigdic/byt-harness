@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { tokenize } from "./tokens.js";
 
 export interface MemoryRecord {
   id: string;
@@ -10,6 +11,10 @@ export interface MemoryRecord {
   /** Workspace the memory was saved from, or null for a global memory. */
   workspace: string | null;
   createdAt: string;
+  /** Set when a near-duplicate memory was merged into this one. */
+  updatedAt?: string;
+  /** Runtime-only flag on add() results; never persisted. */
+  merged?: boolean;
 }
 
 export interface MemoryHit extends MemoryRecord {
@@ -36,7 +41,12 @@ export function defaultMemoryPath(env: NodeJS.ProcessEnv = process.env, home = h
   return configured ? configured : join(home, ".byt-harness", "memory", "memories.jsonl");
 }
 
-/** Append-only JSONL memory with lexical (BM25-lite) retrieval. */
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
+const DEDUPE_JACCARD = 0.8;
+const RECENCY_HALF_LIFE_DAYS = 30;
+
+/** Append-only JSONL memory with BM25 retrieval, near-duplicate merging and recency decay. */
 export class MemoryStore {
   constructor(readonly path: string = defaultMemoryPath()) {}
 
@@ -55,6 +65,20 @@ export class MemoryStore {
       createdAt: new Date().toISOString(),
     };
     const existing = await this.list();
+    const workspace = input.workspace ?? null;
+    const duplicate = existing.find(
+      (entry) => entry.workspace === workspace && isNearDuplicate(entry.text, text),
+    );
+    if (duplicate) {
+      const merged: MemoryRecord = {
+        ...duplicate,
+        text,
+        tags: normalizeTags([...duplicate.tags, ...tags]),
+        updatedAt: new Date().toISOString(),
+      };
+      await this.rewrite(existing.map((entry) => (entry.id === duplicate.id ? merged : entry)));
+      return { ...merged, merged: true };
+    }
     if (existing.length >= MAX_RECORDS) {
       throw new Error(`memory is full (${MAX_RECORDS} records); remove some with memory_forget`);
     }
@@ -89,14 +113,18 @@ export class MemoryStore {
     const index = records.findIndex((record) => record.id === id);
     if (index === -1) throw new Error(`memory not found: ${id}`);
     const [removed] = records.splice(index, 1);
-    const temp = `${this.path}.tmp-${process.pid}-${randomBytes(3).toString("hex")}`;
-    await writeFile(temp, records.map((record) => `${JSON.stringify(record)}\n`).join(""), "utf8");
-    await rename(temp, this.path);
+    await this.rewrite(records);
     return removed!;
   }
 
+  private async rewrite(records: MemoryRecord[]): Promise<void> {
+    const temp = `${this.path}.tmp-${process.pid}-${randomBytes(3).toString("hex")}`;
+    await writeFile(temp, records.map((record) => `${JSON.stringify(record)}\n`).join(""), "utf8");
+    await rename(temp, this.path);
+  }
+
   async search(query: string, options: SearchMemoryOptions = {}): Promise<MemoryHit[]> {
-    const terms = tokenize(query);
+    const terms = [...new Set(tokenize(query))];
     if (terms.length === 0) return [];
     const records = await this.list();
     const scoped = records.filter(
@@ -106,40 +134,76 @@ export class MemoryStore {
         options.workspace === null ||
         record.workspace === options.workspace,
     );
-    const documentFrequency = new Map<string, number>();
-    for (const record of scoped) {
-      const words = new Set(tokenize(`${record.text} ${record.tags.join(" ")}`));
-      for (const term of terms) if (words.has(term)) {
-        documentFrequency.set(term, (documentFrequency.get(term) ?? 0) + 1);
-      }
-    }
-    const total = Math.max(1, scoped.length);
-    const hits: MemoryHit[] = [];
-    for (const record of scoped) {
-      const words = tokenize(`${record.text} ${record.tags.join(" ")}`);
+    if (scoped.length === 0) return [];
+
+    const documents = scoped.map((record) => {
       const counts = new Map<string, number>();
-      for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+      const add = (tokens: string[]): void => {
+        for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
+      };
+      add(tokenize(record.text));
+      // Tags count twice so an explicit tag is a strong signal.
+      for (const tag of record.tags) {
+        add(tokenize(tag));
+        add(tokenize(tag));
+      }
+      let length = 0;
+      for (const count of counts.values()) length += count;
+      return { record, counts, length };
+    });
+    const averageLength =
+      documents.reduce((sum, doc) => sum + doc.length, 0) / Math.max(1, documents.length);
+    const documentFrequency = new Map<string, number>();
+    for (const term of terms) {
+      documentFrequency.set(term, documents.filter((doc) => doc.counts.has(term)).length);
+    }
+
+    const now = Date.now();
+    const hits: MemoryHit[] = [];
+    for (const doc of documents) {
       let score = 0;
       for (const term of terms) {
-        const count = counts.get(term);
-        if (!count) continue;
-        const df = documentFrequency.get(term) ?? 1;
-        const idf = Math.log(1 + (total - df + 0.5) / (df + 0.5));
-        score += idf * ((count * 2.2) / (count + 1.2));
+        const tf = doc.counts.get(term) ?? 0;
+        if (tf === 0) continue;
+        const df = documentFrequency.get(term) ?? 0;
+        const idf = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5));
+        const norm = 1 - BM25_B + (BM25_B * doc.length) / Math.max(1, averageLength);
+        score += idf * ((tf * (BM25_K1 + 1)) / (tf + BM25_K1 * norm));
       }
-      if (record.tags.some((tag) => terms.includes(tag.toLowerCase()))) score += 1;
-      if (score > 0) hits.push({ ...record, score: Math.round(score * 1000) / 1000 });
+      if (score === 0) continue;
+      if (doc.record.tags.some((tag) => terms.includes(tag.toLowerCase()))) score += 0.5;
+      score *= 0.5 + 0.5 * recencyFactor(doc.record.updatedAt ?? doc.record.createdAt, now);
+      hits.push({ ...doc.record, score: Math.round(score * 1000) / 1000 });
     }
-    hits.sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt));
+    hits.sort(
+      (a, b) =>
+        b.score - a.score ||
+        (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt),
+    );
     return hits.slice(0, Math.max(1, Math.min(50, options.limit ?? 5)));
   }
 }
 
-/** Lowercase word tokens; keeps non-ASCII words such as Chinese text intact. */
-export function tokenize(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []).filter(
-    (word) => word.length > 1 || /[\p{N}]/u.test(word),
-  );
+export { tokenize };
+
+function isNearDuplicate(left: string, right: string): boolean {
+  const a = tokenize(left);
+  const b = tokenize(right);
+  const setA = new Set(a);
+  const setB = new Set(b);
+  if (setA.size === 0 || setB.size === 0) return left.trim() === right.trim();
+  if (a.join(" ") === b.join(" ")) return true;
+  let shared = 0;
+  for (const token of setA) if (setB.has(token)) shared += 1;
+  const union = setA.size + setB.size - shared;
+  return shared / union >= DEDUPE_JACCARD;
+}
+
+function recencyFactor(iso: string, now: number): number {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return 0.5;
+  const days = Math.max(0, now - time) / 86_400_000;
+  return Math.pow(0.5, days / RECENCY_HALF_LIFE_DAYS);
 }
 
 function normalizeTags(tags: string[]): string[] {

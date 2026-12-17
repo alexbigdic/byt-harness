@@ -70,3 +70,65 @@ test("enforces limits and tokenizes non-ASCII text", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("CJK bigrams and stemming make partial queries match", async () => {
+  const { store, dir } = await tempStore();
+  try {
+    await store.add({ text: "使用 pnpm 管理依赖，部署前运行测试" });
+    await store.add({ text: "Refactoring the parser module" });
+    const cjk = await store.search("依赖");
+    assert.equal(cjk.length, 1);
+    assert.match(cjk[0]!.text, /管理依赖/);
+    const stemmed = await store.search("refactor");
+    assert.equal(stemmed.length, 1);
+    assert.match(stemmed[0]!.text, /Refactoring/);
+    assert.deepEqual(tokenize("running tests"), ["run", "test"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("near-duplicate memories merge instead of piling up", async () => {
+  const { store, dir } = await tempStore();
+  try {
+    const first = await store.add({ text: "The deploy pipeline uses GitHub Actions", tags: ["deploy"] });
+    const second = await store.add({
+      text: "Deploy pipeline uses GitHub Actions for releases",
+      tags: ["ci"],
+    });
+    assert.equal(second.id, first.id);
+    assert.equal(second.merged, true);
+    assert.deepEqual(second.tags.sort(), ["ci", "deploy"]);
+    assert.ok(second.updatedAt);
+    assert.equal((await store.list()).length, 1);
+
+    const other = await store.add({
+      text: "Deploy pipeline uses GitHub Actions",
+      workspace: "/tmp/other",
+    });
+    assert.notEqual(other.id, first.id, "different workspaces stay separate");
+    assert.equal((await store.list()).length, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("recent memories outrank older ones with equal relevance", async () => {
+  const { store, dir } = await tempStore();
+  try {
+    const old = {
+      id: "mem-old",
+      text: "The staging host is staging.example.dev",
+      tags: [],
+      workspace: null,
+      createdAt: "2025-01-01T00:00:00.000Z",
+    };
+    const recent = { ...old, id: "mem-new", createdAt: "2026-12-01T00:00:00.000Z" };
+    await writeFile(store.path, `${JSON.stringify(old)}\n${JSON.stringify(recent)}\n`);
+    const hits = await store.search("staging host");
+    assert.equal(hits.length, 2);
+    assert.equal(hits[0]!.id, "mem-new");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
