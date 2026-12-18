@@ -165,7 +165,7 @@ async function main(argv: string[]): Promise<number> {
   const artifactDir =
     sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
-  const memory = new MemoryStore();
+  const memory = MemoryStore.fromEnvironment();
   let userImages;
   try {
     userImages = await loadImageInputs(parsed.images);

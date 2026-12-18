@@ -37,7 +37,7 @@ export async function memoryMain(argv: string[]): Promise<number> {
     return 2;
   }
   const { command, words, tags, limit, json, workspace } = parsed;
-  const store = new MemoryStore();
+  const store = MemoryStore.fromEnvironment();
 
   if (command === "list") {
     const records = (await store.list()).slice(0, limit ?? 20);

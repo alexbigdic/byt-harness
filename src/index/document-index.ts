@@ -1,5 +1,10 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import {
+  cosineSimilarity,
+  HashedEmbeddingProvider,
+  type EmbeddingProvider,
+} from "../memory/embedding.js";
 import { tokenize } from "../memory/tokens.js";
 
 export interface Chunk {
@@ -22,6 +27,8 @@ export interface DocumentIndexOptions {
   maxChunks?: number;
   chunkLines?: number;
   chunkOverlap?: number;
+  /** Vector provider for hybrid ranking; defaults to local hashed n-grams. */
+  embedding?: EmbeddingProvider | null;
 }
 
 export interface DocumentIndexStats {
@@ -158,7 +165,50 @@ export class DocumentIndex {
       if (score > 0) hits.push({ ...doc.chunk, score: Math.round(score * 1000) / 1000 });
     }
     hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.startLine - b.startLine);
-    return hits.slice(0, Math.max(1, Math.min(50, options.limit ?? 8)));
+
+    const embedding =
+      this.options.embedding === undefined ? new HashedEmbeddingProvider() : this.options.embedding;
+    let vectorHits: Array<{ chunk: Chunk; score: number }> = [];
+    if (embedding) {
+      try {
+        const vectors = await embedding.embed([
+          query,
+          ...chunks.map((chunk) => `${chunk.heading ?? ""} ${chunk.text} ${chunk.path}`),
+        ]);
+        const queryVector = vectors[0]!;
+        vectorHits = chunks
+          .map((chunk, index) => ({ chunk, score: cosineSimilarity(queryVector, vectors[index + 1]!) }))
+          .filter((hit) => hit.score >= 0.35)
+          .sort(
+            (a, b) =>
+              b.score - a.score ||
+              a.chunk.path.localeCompare(b.chunk.path) ||
+              a.chunk.startLine - b.chunk.startLine,
+          );
+      } catch {
+        // Optional vector backend; lexical ranking stays available.
+        vectorHits = [];
+      }
+    }
+
+    const fused = new Map<string, number>();
+    const fuse = (ids: string[]): void => {
+      ids.forEach((id, rank) => {
+        fused.set(id, (fused.get(id) ?? 0) + 1 / (60 + rank + 1));
+      });
+    };
+    fuse(hits.map((hit) => hit.id));
+    fuse(vectorHits.map((hit) => hit.chunk.id));
+    const byId = new Map<string, Chunk>([
+      ...chunks.map((chunk) => [chunk.id, chunk] as const),
+    ]);
+    const merged: ChunkHit[] = [...fused.entries()]
+      .map(([id, score]) => ({ ...byId.get(id)!, score: Math.round(score * 10000) / 10000 }))
+      .sort(
+        (a, b) =>
+          b.score - a.score || a.path.localeCompare(b.path) || a.startLine - b.startLine,
+      );
+    return merged.slice(0, Math.max(1, Math.min(50, options.limit ?? 8)));
   }
 }
 

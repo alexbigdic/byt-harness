@@ -477,3 +477,9 @@ PLAN.md
   用脚本化 provider + headless Chrome 端到端验证：面板显示 → 点击 Allow → 文件写入成功。
   顺带修复 `tool_decision` 事件把 allowed 误判为 undefined、总是打印 ✗ 的问题。
   新增 4 个测试（共 269 个）。
+- [x] M13.95 向量记忆/RAG（混合检索）—— 2026-12-18：新增 `embedding.ts`：本地特征哈希
+  向量（词 + 字符三元组，512 维、L2 归一化、余弦），以及可配置的 OpenAI-compatible
+  `/embeddings` 客户端；记忆与工作区索引都用 RRF 融合 BM25 与向量排名（记忆阈值 0.2、
+  文档 0.35），向量后端失败时自动退回词法。OpenCode Go 没有 embeddings 端点（404），
+  所以默认仍是本地哈希向量。新增 7 个测试（共 276 个）；检索评测 recall@3 0.95、
+  MRR 0.95 不回归。

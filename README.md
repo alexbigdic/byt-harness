@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；269 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；276 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 269 个测试
+pnpm test        # 276 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -400,7 +400,10 @@ confidence = (runs / (runs + 1)) × (0.6 + 0.4 × runs / successfulSessions)
 ## 长期记忆
 
 `memory_save` / `memory_search` / `memory_forget` 让 agent 跨会话记住事实、偏好与决定；
-检索是本地 BM25（中文字符二元组、轻量词干化、停用词），不依赖嵌入模型或网络。
+检索是本地 BM25（中文字符二元组、轻量词干化、停用词）与向量相似度的混合排序：
+默认使用零依赖的字符 n-gram 哈希向量，配置 `BYT_EMBEDDINGS_BASE_URL` /
+`BYT_EMBEDDINGS_MODEL`（可选 `BYT_EMBEDDINGS_API_KEY`）后改用 OpenAI-compatible
+`/embeddings` 接口。
 近似重复的记忆会合并，较新的记忆在同等相关度下优先。也可以用 CLI 管理：
 
 ```bash

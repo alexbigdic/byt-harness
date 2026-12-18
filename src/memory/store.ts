@@ -2,6 +2,12 @@ import { randomBytes } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import {
+  cosineSimilarity,
+  createEmbeddingProvider,
+  HashedEmbeddingProvider,
+  type EmbeddingProvider,
+} from "./embedding.js";
 import { tokenize } from "./tokens.js";
 
 export interface MemoryRecord {
@@ -43,12 +49,25 @@ export function defaultMemoryPath(env: NodeJS.ProcessEnv = process.env, home = h
 
 const BM25_K1 = 1.2;
 const BM25_B = 0.75;
+const RRF_K = 60;
+const MIN_VECTOR_COSINE = 0.2;
 const DEDUPE_JACCARD = 0.8;
 const RECENCY_HALF_LIFE_DAYS = 30;
 
-/** Append-only JSONL memory with BM25 retrieval, near-duplicate merging and recency decay. */
+/**
+ * Append-only JSONL memory with hybrid BM25 + hashed-embedding retrieval,
+ * near-duplicate merging and recency decay.
+ */
 export class MemoryStore {
-  constructor(readonly path: string = defaultMemoryPath()) {}
+  constructor(
+    readonly path: string = defaultMemoryPath(),
+    readonly embedding: EmbeddingProvider | null = new HashedEmbeddingProvider(),
+  ) {}
+
+  /** Use the configured embedding backend (remote when BYT_EMBEDDINGS_* is set). */
+  static fromEnvironment(env: NodeJS.ProcessEnv = process.env): MemoryStore {
+    return new MemoryStore(defaultMemoryPath(env), createEmbeddingProvider(env));
+  }
 
   async add(input: AddMemoryInput): Promise<MemoryRecord> {
     const text = input.text.trim();
@@ -159,7 +178,7 @@ export class MemoryStore {
     }
 
     const now = Date.now();
-    const hits: MemoryHit[] = [];
+    const lexicalHits: Array<{ record: MemoryRecord; score: number }> = [];
     for (const doc of documents) {
       let score = 0;
       for (const term of terms) {
@@ -173,18 +192,53 @@ export class MemoryStore {
       if (score === 0) continue;
       if (doc.record.tags.some((tag) => terms.includes(tag.toLowerCase()))) score += 0.5;
       score *= 0.5 + 0.5 * recencyFactor(doc.record.updatedAt ?? doc.record.createdAt, now);
-      hits.push({ ...doc.record, score: Math.round(score * 1000) / 1000 });
+      if (score > 0) lexicalHits.push({ record: doc.record, score });
     }
-    hits.sort(
-      (a, b) =>
-        b.score - a.score ||
-        (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt),
-    );
+    lexicalHits.sort((a, b) => b.score - a.score || timestamp(b.record) - timestamp(a.record));
+
+    let vectorHits: Array<{ record: MemoryRecord; score: number }> = [];
+    if (this.embedding) {
+      try {
+        const vectors = await this.embedding.embed([
+          query,
+          ...documents.map((doc) => `${doc.record.text} ${doc.record.tags.join(" ")}`),
+        ]);
+        const queryVector = vectors[0]!;
+        vectorHits = documents
+          .map((doc, index) => ({
+            record: doc.record,
+            score: cosineSimilarity(queryVector, vectors[index + 1]!),
+          }))
+          .filter((hit) => hit.score >= MIN_VECTOR_COSINE)
+          .sort((a, b) => b.score - a.score || timestamp(b.record) - timestamp(a.record));
+      } catch {
+        // A failing embedding backend must not break memory search.
+        vectorHits = [];
+      }
+    }
+
+    // Reciprocal rank fusion keeps lexical and vector evidence comparable.
+    const fused = new Map<string, number>();
+    const fuse = (list: Array<{ record: MemoryRecord }>): void => {
+      list.forEach((hit, rank) => {
+        fused.set(hit.record.id, (fused.get(hit.record.id) ?? 0) + 1 / (RRF_K + rank + 1));
+      });
+    };
+    fuse(lexicalHits);
+    fuse(vectorHits);
+    const byId = new Map(scoped.map((record) => [record.id, record]));
+    const hits: MemoryHit[] = [...fused.entries()]
+      .map(([id, score]) => ({ ...byId.get(id)!, score: Math.round(score * 10000) / 10000 }))
+      .sort((a, b) => b.score - a.score || timestamp(b) - timestamp(a));
     return hits.slice(0, Math.max(1, Math.min(50, options.limit ?? 5)));
   }
 }
 
 export { tokenize };
+
+function timestamp(record: MemoryRecord): number {
+  return Date.parse(record.updatedAt ?? record.createdAt) || 0;
+}
 
 function isNearDuplicate(left: string, right: string): boolean {
   const a = tokenize(left);

@@ -132,3 +132,33 @@ test("recent memories outrank older ones with equal relevance", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("hybrid search recovers a typo query through vector similarity", async () => {
+  const { store, dir } = await tempStore();
+  try {
+    await store.add({ text: "The deployment pipeline uses GitHub Actions" });
+    const hits = await store.search("deploymnt pipelin");
+    assert.equal(hits.length, 1);
+    assert.match(hits[0]!.text, /deployment pipeline/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a failing embedding backend falls back to lexical search", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "byt-memory-"));
+  const store = new MemoryStore(join(dir, "memories.jsonl"), {
+    name: "broken",
+    embed: async () => {
+      throw new Error("no backend");
+    },
+  });
+  try {
+    await store.add({ text: "caching details for the workspace" });
+    const hits = await store.search("caching");
+    assert.equal(hits.length, 1);
+    assert.equal((await store.search("zzzz-nothing")).length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
