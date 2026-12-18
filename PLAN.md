@@ -467,3 +467,7 @@ PLAN.md
 - [x] M13.92 chat/TUI 会话管理 —— 2026-12-18：chat 支持 `/rename <title>` 与
   `/delete`（y/N 确认，删除后转为内存会话）；TUI 支持 `/rename` 与两步 `/delete`
   （`/delete confirm`）。用 pty 实际驱动验证：重命名、列出、删除均生效，删除后会话目录为空。
+- [x] M13.93 DOCX 页面设置与图片对齐 —— 2026-12-18：`write_docx` 新增 `page`
+  （等宽页边距、纵/横向、页宽页高，US Letter 默认）与图片块 `align`；sectPr 输出
+  pgSz/pgMar。用 python-docx 验证：横向、11×8.5in、0.5in 边距、1 个 inline shape、
+  图片段落居中对齐；新增 1 个测试（共 265 个）。

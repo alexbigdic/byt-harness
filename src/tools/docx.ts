@@ -18,6 +18,7 @@ const imageBlockSchema = z.object({
   width_inches: z.number().positive().max(9).optional().describe("Display width (default 5)"),
   height_inches: z.number().positive().max(9).optional().describe("Display height (keeps aspect ratio by default)"),
   alt: z.string().optional().describe("Alternative text"),
+  align: z.enum(["left", "center", "right"]).optional().describe("Horizontal alignment"),
 });
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -56,6 +57,15 @@ const schema = z.object({
       "structured blocks: paragraph, heading(level 1-6), bullet(level 0-4), numbered, " +
       "table(rows, optional header), rule, page_break, image(path). Use structured blocks for headings, lists, tables and images.",
     ),
+  page: z
+    .object({
+      margin_inches: z.number().min(0).max(3).optional().describe("Uniform margin (default 1)"),
+      orientation: z.enum(["portrait", "landscape"]).optional(),
+      width_inches: z.number().min(3).max(30).optional().describe("Page width (default 8.5)"),
+      height_inches: z.number().min(3).max(30).optional().describe("Page height (default 11)"),
+    })
+    .optional()
+    .describe("Optional page size, orientation and margins"),
 });
 
 /**
@@ -91,7 +101,8 @@ export const writeDocxTool = defineTool({
     "rules and page breaks. Structured block shape: {type:'heading', text, level?, align?}, " +
     "{type:'bullet', text, level?}, {type:'numbered', text, number?}, " +
     "{type:'table', rows:string[][], header?}, {type:'paragraph', text, align?}, " +
-    "{type:'rule'}, {type:'page_break'}.",
+    "{type:'rule'}, {type:'page_break'}, {type:'image', path, width_inches?, height_inches?, alt?, align?}. " +
+    "Page setup can be changed with page: {margin_inches?, orientation?, width_inches?, height_inches?}.",
   readOnly: false,
   parameters: schema,
   permissionKey: (input) => `write_docx:${input.path}`,
@@ -112,10 +123,18 @@ export const writeDocxTool = defineTool({
     let data: Buffer;
     try {
       const content = normalizeDocxContent(input.content);
+      const page = input.page
+        ? {
+            marginInches: input.page.margin_inches,
+            orientation: input.page.orientation,
+            widthInches: input.page.width_inches,
+            heightInches: input.page.height_inches,
+          }
+        : {};
       data =
         typeof content === "string"
-          ? buildDocx(content)
-          : buildDocx(await Promise.all(content.map((block) => toBuilderBlock(block, ctx))));
+          ? buildDocx(content, page)
+          : buildDocx(await Promise.all(content.map((block) => toBuilderBlock(block, ctx))), page);
     } catch (error) {
       throw new ToolError(error instanceof Error ? error.message : String(error));
     }
@@ -144,5 +163,6 @@ async function toBuilderBlock(block: ToolDocxBlock, ctx: ToolContext): Promise<D
     ...(block.width_inches !== undefined ? { widthInches: block.width_inches } : {}),
     ...(block.height_inches !== undefined ? { heightInches: block.height_inches } : {}),
     ...(block.alt !== undefined ? { alt: block.alt } : {}),
+    ...(block.align !== undefined ? { align: block.align } : {}),
   };
 }

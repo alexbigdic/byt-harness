@@ -274,3 +274,37 @@ test("write_docx embeds images with a relationship and media part", async () => 
     await temp.cleanup();
   }
 });
+
+test("write_docx honors page setup and image alignment", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeFile(
+      join(temp.root, "dot.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute(
+      {
+        path: "setup.docx",
+        page: { margin_inches: 0.5, orientation: "landscape" },
+        content: [{ type: "image", path: "dot.png", width_inches: 1, align: "center" }],
+      },
+      ctx,
+    );
+    const xml = readZipEntries(await readFile(join(temp.root, "setup.docx")))
+      .get("word/document.xml")!
+      .toString("utf8");
+    assert.match(xml, /<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"\/>/);
+    assert.match(xml, /<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/);
+    assert.match(xml, /<w:pPr><w:jc w:val="center"\/><\/w:pPr><w:r><w:drawing>/);
+  } finally {
+    await temp.cleanup();
+  }
+});

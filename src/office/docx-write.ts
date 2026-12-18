@@ -10,6 +10,17 @@ export interface DocxImageBlock {
   widthInches?: number;
   heightInches?: number;
   alt?: string;
+  align?: "left" | "center" | "right";
+}
+
+export interface DocxPageOptions {
+  /** Uniform page margin in inches (default 1). */
+  marginInches?: number;
+  /** Swap the page dimensions for landscape output. */
+  orientation?: "portrait" | "landscape";
+  /** Page size in inches (default US Letter). */
+  widthInches?: number;
+  heightInches?: number;
 }
 
 export type DocxBlock =
@@ -52,10 +63,25 @@ export function textToBlocks(text: string): DocxBlock[] {
 }
 
 /** Build a DOCX with structured blocks (or plain text for backwards compatibility). */
-export function buildDocx(content: DocxContent): Buffer {
+export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buffer {
   const blocks = typeof content === "string" ? textToBlocks(content) : content;
   if (blocks.length === 0) throw new Error("DOCX needs at least one block");
   if (blocks.length > MAX_BLOCKS) throw new Error(`DOCX block limit is ${MAX_BLOCKS}`);
+  const margin = page.marginInches ?? 1;
+  if (!(margin >= 0) || margin > 3) throw new Error("margin must be between 0 and 3 inches");
+  const width = page.widthInches ?? 8.5;
+  const height = page.heightInches ?? 11;
+  if (!(width >= 3) || !(height >= 3) || width > 30 || height > 30) {
+    throw new Error("page size must be between 3 and 30 inches");
+  }
+  const landscape = page.orientation === "landscape";
+  const pageWidth = Math.round((landscape ? height : width) * 1440);
+  const pageHeight = Math.round((landscape ? width : height) * 1440);
+  const marginTwips = Math.round(margin * 1440);
+  const section =
+    `<w:sectPr><w:pgSz w:w="${pageWidth}" w:h="${pageHeight}"${landscape ? ' w:orient="landscape"' : ""}/>` +
+    `<w:pgMar w:top="${marginTwips}" w:right="${marginTwips}" w:bottom="${marginTwips}" ` +
+    `w:left="${marginTwips}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
 
   // rId1 is the styles relationship; links and images are added after it.
   const ctx: DocxContext = { relationships: [], media: [], nextRel: 2, nextDocPr: 1 };
@@ -109,7 +135,7 @@ export function buildDocx(content: DocxContent): Buffer {
         ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
         ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>' +
         body +
-        '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>' +
+        section +
         "</w:body></w:document>",
     },
     ...ctx.media.map((item) => ({ name: `word/media/${item.name}`, data: item.data })),
@@ -345,8 +371,10 @@ function image(block: DocxImageBlock, ctx: DocxContext): string {
   const docPr = ctx.nextDocPr;
   ctx.nextDocPr += 1;
   const alt = xmlEscape(block.alt ?? name);
+  const align =
+    block.align && block.align !== "left" ? `<w:pPr><w:jc w:val="${block.align}"/></w:pPr>` : "";
   return (
-    '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+    `<w:p>${align}<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
     `<wp:docPr id="${docPr}" name="Picture ${docPr}" descr="${alt}"/>` +
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
