@@ -459,3 +459,8 @@ PLAN.md
 - [x] M13.90 PPTX 链接与 sessions 子命令 —— 2026-12-18：PPTX 要点支持 `link`（生成
   `a:hlinkClick` 与外部关系）；`byt sessions rename <id> <title>` 与
   `byt sessions delete <id>`（支持短 ID 前缀）。新增 2 个测试（共 262 个）。
+- [x] M13.91 Web UI 版本与移动端布局 —— 2026-12-18：头部版本号改为从 package.json
+  读取（原来硬编码 web v0.48.0）；≤700px 时侧边栏改为抽屉（☰ 打开、选中会话自动关闭、
+  遮罩），桌面端保持不变。用 headless Chrome 在 390×844 与 1200×800 下验证：
+  菜单可见性、aside fixed/translate、打开后 transform none、桌面 static。新增 2 个测试
+  （共 264 个）。

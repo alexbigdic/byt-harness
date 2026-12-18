@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { WEB_UI } from "./web.js";
 
@@ -64,4 +65,18 @@ test("web UI renders assistant Markdown safely", () => {
     '<p><a href="https://example.com/a" target="_blank" rel="noreferrer">docs</a></p>',
   );
   assert.equal(renderMarkdown("hello world"), "<p>hello world</p>");
+});
+
+test("web UI shows the package version", () => {
+  const { version } = JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+  ) as { version: string };
+  assert.ok(WEB_UI.includes(`web v${version}`), `expected web v${version}`);
+});
+
+test("web UI has a mobile session drawer", () => {
+  assert.match(WEB_UI, /id="menu"/);
+  assert.match(WEB_UI, /@media\(max-width:700px\)/);
+  assert.match(WEB_UI, /aside\.open\{transform:none/);
+  assert.match(WEB_UI, /classList\.toggle\('open'\)/);
 });

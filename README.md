@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；262 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；264 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 262 个测试
+pnpm test        # 264 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -128,6 +128,7 @@ BYT_SERVER_TOKEN=change-me pnpm byt serve --host 0.0.0.0 --port 8787
 默认只绑定回环地址，权限为 `read-only`；本地可信环境可显式加 `--yolo`。
 Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送会追加到该会话。
 会话列表每一项都有重命名（✎）和删除（×）按钮，重命名/删除会立即同步到服务端。
+窄屏（≤700px）下侧边栏变为抽屉：点 ☰ 打开，选择会话后自动关闭。
 输入框支持图片：点 📎 选择、直接粘贴或拖拽 PNG/JPEG/WebP/GIF（最多 4 张、每张 ≤2 MiB），
 发送前显示缩略图可删除；会话重新打开时图片也会显示。助手回复以 Markdown 渲染
 （标题、列表、代码块、粗体、行内代码、安全链接），流式输出期间节流重绘。可用 Stop 取消正在运行的一轮。

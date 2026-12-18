@@ -1,3 +1,15 @@
+import { readFileSync } from "node:fs";
+
+/** Package version shown in the header; resolved at import time. */
+const VERSION = (() => {
+  try {
+    const raw = readFileSync(new URL("../../package.json", import.meta.url), "utf8");
+    return (JSON.parse(raw) as { version?: string }).version ?? "dev";
+  } catch {
+    return "dev";
+  }
+})();
+
 export const WEB_UI = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -37,11 +49,20 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .md blockquote{border-left:3px solid var(--line);margin:.25em 0;padding-left:8px;color:var(--muted)}
 .md a{color:var(--accent)}
 .md hr{border:0;border-top:1px solid var(--line);margin:.5em 0}
-#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}@media(max-width:700px){main{grid-template-columns:1fr}aside{display:none}}
+#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}.menu{display:none}
+@media(max-width:700px){
+  main{grid-template-columns:1fr}
+  aside{position:fixed;top:0;bottom:0;left:0;width:78%;max-width:320px;background:var(--bg);z-index:6;transform:translateX(-101%);transition:transform .15s ease;box-shadow:none}
+  aside.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.55)}
+  .menu{display:inline-block}
+  header{padding:10px 12px;gap:8px;flex-wrap:wrap}
+  section.chat{padding:10px}
+  #prompt{height:76px}
+}
 </style>
 </head>
 <body>
-<header><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v0.48.0</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
+<header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v${VERSION}</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><ul id="sessions"></ul></aside>
 <section class="chat">
@@ -232,7 +253,10 @@ async function sessions() {
     const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
     remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
     li.append(label, rename, remove);
-    li.onclick = () => { void openSession(s.id); };
+    li.onclick = () => {
+      document.querySelector('aside').classList.remove('open');
+      void openSession(s.id);
+    };
     list.appendChild(li);
   }
   return data.sessions;
@@ -352,6 +376,7 @@ composer.addEventListener('drop', (e) => {
 });
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
+$('menu').onclick = () => document.querySelector('aside').classList.toggle('open');
 $('export').onclick = () => {
   if (!session) { setStatus('no session to export'); return; }
   const url = '/api/sessions/' + encodeURIComponent(session) + '/export';
