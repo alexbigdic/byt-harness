@@ -232,7 +232,7 @@ byt> /new
 byt> /exit
 ```
 
-聊天命令：`/help`、`/new`、`/session`、`/sessions`、`/exit`。它复用同一条
+聊天命令：`/help`、`/new`、`/session`、`/sessions`、`/resume`、`/rename`、`/delete`、`/exit`。它复用同一条
 `Harness`、工具、权限审批和会话持久化；工具审批会直接使用当前聊天输入。
 
 全屏 TUI（Ink）：
@@ -244,7 +244,7 @@ pnpm byt --tui --resume <session-id>
 
 TUI 有固定头部和状态栏、Markdown/代码块渲染、工具 diff 预览、流式回答、
 输入历史、多行粘贴；审批面板会展示完整命令或 diff，直接按 `y` / `a` / `n`。
-`/resume <id-prefix>` 可在 TUI 内恢复会话；`Ctrl+J` 插入换行；PgUp/PgDn 滚动；
+`/resume <id-prefix>` 可在 TUI 内恢复会话，`/rename <title>` 重命名，`/delete`（再 `/delete confirm`）删除当前会话；`Ctrl+J` 插入换行；PgUp/PgDn 滚动；
 运行中 Ctrl+C 取消当前轮，空闲时退出。
 `--tui` 不能与 `--print` / `--json` / `--replay` 组合。
 

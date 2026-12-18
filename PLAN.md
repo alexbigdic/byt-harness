@@ -464,3 +464,6 @@ PLAN.md
   遮罩），桌面端保持不变。用 headless Chrome 在 390×844 与 1200×800 下验证：
   菜单可见性、aside fixed/translate、打开后 transform none、桌面 static。新增 2 个测试
   （共 264 个）。
+- [x] M13.92 chat/TUI 会话管理 —— 2026-12-18：chat 支持 `/rename <title>` 与
+  `/delete`（y/N 确认，删除后转为内存会话）；TUI 支持 `/rename` 与两步 `/delete`
+  （`/delete confirm`）。用 pty 实际驱动验证：重命名、列出、删除均生效，删除后会话目录为空。

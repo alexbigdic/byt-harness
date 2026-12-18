@@ -82,6 +82,7 @@ function TuiApp({
   const inputHistory = useRef<string[]>([]);
   const historyIndex = useRef(0);
   const startedRef = useRef(false);
+  const pendingDeleteRef = useRef<string | null>(null);
   const imagesRef = useRef(initialImages);
 
   useEffect(() => {
@@ -304,6 +305,53 @@ function TuiApp({
             text: `resumed ${target.id} · ${loaded.messages.length} messages · ${target.title}`,
           },
         ]);
+        return;
+      }
+      case "/rename": {
+        const nextTitle = command.slice("/rename".length).trim();
+        if (!harness.sessionStore || !sessionRef.current) {
+          addEntry("info", "no persistent session to rename");
+          return;
+        }
+        if (!nextTitle) {
+          addEntry("info", "usage: /rename <title>");
+          return;
+        }
+        try {
+          const meta = await harness.sessionStore.rename(sessionRef.current, nextTitle);
+          addEntry("info", `renamed ${meta.id.slice(0, 8)} to "${meta.title}"`);
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
+      case "/delete": {
+        if (!harness.sessionStore || !sessionRef.current) {
+          addEntry("info", "no persistent session to delete");
+          return;
+        }
+        const argument = command.slice("/delete".length).trim();
+        if (argument !== "confirm" || pendingDeleteRef.current !== sessionRef.current) {
+          pendingDeleteRef.current = sessionRef.current;
+          addEntry(
+            "info",
+            `Run /delete confirm to delete session ${sessionRef.current.slice(0, 8)}.`,
+          );
+          return;
+        }
+        const deleted = sessionRef.current;
+        try {
+          await harness.sessionStore.remove(deleted);
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+          return;
+        }
+        pendingDeleteRef.current = null;
+        sessionRef.current = undefined;
+        setSessionId(undefined);
+        messagesRef.current = [];
+        setUsage(null);
+        setEntries([{ id: nextId.current++, kind: "info", text: `deleted ${deleted.slice(0, 8)}; new conversation` }]);
         return;
       }
       case "/new": {

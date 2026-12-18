@@ -25,6 +25,8 @@ const HELP = `commands:
   /session    show the current session
   /sessions   list recent sessions
   /resume <id> resume a session by id or short prefix
+  /rename <title> rename the current session
+  /delete     delete the current session (asks for confirmation)
   /exit       leave chat (also /quit)`;
 
 /**
@@ -92,6 +94,48 @@ export async function chatMain(options: ChatOptions): Promise<number> {
           `${error instanceof Error ? error.message : String(error)}\n\n`,
         );
       }
+      continue;
+    }
+    if (input === "/rename" || input.startsWith("/rename ")) {
+      const nextTitle = input.slice("/rename".length).trim();
+      if (!options.sessionStore || !sessionId) {
+        process.stderr.write("no persistent session to rename\n\n");
+        continue;
+      }
+      if (!nextTitle) {
+        process.stderr.write("usage: /rename <title>\n\n");
+        continue;
+      }
+      try {
+        const meta = await options.sessionStore.rename(sessionId, nextTitle);
+        process.stderr.write(`renamed ${shortId(meta.id)} to "${meta.title}"\n\n`);
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n`);
+      }
+      continue;
+    }
+    if (input === "/delete" || input === "/rm") {
+      if (!options.sessionStore || !sessionId) {
+        process.stderr.write("no persistent session to delete\n\n");
+        continue;
+      }
+      const answer = (await askLine(rl, `delete session ${shortId(sessionId)}? [y/N] `))
+        ?.trim()
+        .toLowerCase();
+      if (answer !== "y" && answer !== "yes") {
+        process.stderr.write("not deleted\n\n");
+        continue;
+      }
+      try {
+        await options.sessionStore.remove(sessionId);
+        process.stderr.write(`deleted ${shortId(sessionId)}\n\n`);
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n`);
+        continue;
+      }
+      sessionId = undefined;
+      history = [];
+      process.stderr.write("starting a new in-memory conversation\n\n");
       continue;
     }
     if (input === "/new") {
