@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { runAgent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
+import { roleInstruction } from "./agent/roles.js";
 import { chatMain } from "./chat.js";
 import { HELP, parseArgs } from "./args.js";
 import { doctorMain } from "./doctor.js";
@@ -330,6 +331,7 @@ async function main(argv: string[]): Promise<number> {
   const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
     const childSystemPrompt = [
       "You are a focused subagent. Complete the assignment using tools, then return a concise result.",
+      ...(roleInstruction(request.role) ? [roleInstruction(request.role)!] : []),
       "",
       buildSystemPrompt({ workspace: workspace.root, mode, skills }),
     ].join("\n");

@@ -15,9 +15,13 @@ export interface TodoStore {
   items: TodoItem[];
 }
 
+export type SubagentRole = "researcher" | "implementer" | "reviewer";
+
 export interface SubagentRequest {
   prompt: string;
   maxTurns?: number;
+  /** Optional role instruction prepended to the child system prompt. */
+  role?: SubagentRole;
 }
 
 export interface SubagentResult {

@@ -93,12 +93,83 @@ test("subagent rejects ambiguous task lists", async () => {
     };
     await assert.rejects(
       () => subagentTool.execute({ prompt: "x", tasks: [{ prompt: "a" }, { prompt: "b" }] }, ctx),
-      /either prompt or tasks/,
+      /provide exactly one of prompt, tasks, or agents/,
     );
     await assert.rejects(
       () => subagentTool.execute({ tasks: [{ prompt: "only one" }] }, ctx),
       /Invalid input/,
     );
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("agents pipeline hands each stage's output to the next", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const requests: Array<{ prompt: string; role?: string }> = [];
+    const ctx = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+      runSubagent: async (request: { prompt: string; role?: string }) => {
+        requests.push(request);
+        return {
+          text: requests.length === 1 ? "first findings" : "final summary",
+          turns: 1,
+        };
+      },
+    };
+    const output = await subagentTool.execute(
+      {
+        strategy: "pipeline",
+        agents: [
+          { role: "researcher", prompt: "research the parser" },
+          { role: "implementer", prompt: "implement the change" },
+        ],
+      },
+      ctx,
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0]!.role, "researcher");
+    assert.doesNotMatch(requests[0]!.prompt, /Previous stage output/);
+    assert.equal(requests[1]!.role, "implementer");
+    assert.match(requests[1]!.prompt, /Previous stage output:\nfirst findings/);
+    assert.match(output, /Stage 1 \(researcher\)/);
+    assert.match(output, /Stage 2 \(implementer\)/);
+    assert.match(output, /Final output:\nfinal summary/);
+  } finally {
+    await temp.cleanup();
+  }
+});
+
+test("agents run in parallel by default and report failures", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const started: string[] = [];
+    const ctx = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+      runSubagent: async (request: { prompt: string }) => {
+        started.push(request.prompt);
+        if (request.prompt === "fail please") throw new Error("boom");
+        return { text: `done: ${request.prompt}`, turns: 1 };
+      },
+    };
+    const output = await subagentTool.execute(
+      {
+        agents: [
+          { role: "researcher", prompt: "look around" },
+          { prompt: "fail please" },
+        ],
+      },
+      ctx,
+    );
+    assert.deepEqual(started.sort(), ["fail please", "look around"]);
+    assert.match(output, /## researcher: look around/);
+    assert.match(output, /## Agent 2: fail please\nFailed: boom/);
+    assert.match(output, /\(1\/2 agents succeeded\)/);
   } finally {
     await temp.cleanup();
   }

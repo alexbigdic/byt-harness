@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；280 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；282 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 280 个测试
+pnpm test        # 282 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -493,8 +493,9 @@ export function createTools({ z, defineTool }) {
 ```
 
 `subagent` 把独立子任务交给没有对话历史、共享工作区的子 agent：`prompt` 跑一个，
-`tasks`（2-4 个）并行跑多个并按任务标注结果。它适合并行调研或自包含修改，
-子 agent 仍受同一权限门约束。
+`tasks`（2-4 个）并行跑多个并按任务标注结果；`agents`（2-4 个）可带角色
+（researcher / implementer / reviewer），`strategy: "pipeline"` 时每个阶段的输出会传给下一阶段。
+它适合并行调研、分阶段实现或自包含修改，子 agent 仍受同一权限门约束。
 
 评测任务位于 `evals/tasks/<name>/`，`pnpm eval` 默认读取该目录，包含 `task.md`、可选的 `workspace/` 与 `setup.sh`，
 以及 `verify.sh`。运行：

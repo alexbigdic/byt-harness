@@ -492,3 +492,8 @@ PLAN.md
   标题颜色，同时写入 docDefaults 与 Normal）、页眉、页脚、PAGE 页码域和封面页；
   PPTX 新增 `theme`（标题/正文字体与标题颜色）。用 python-docx 验证页眉/页脚文本、
   页码域、封面顺序、默认字体 Georgia 12pt 与标题颜色；新增 2 个测试（共 280 个）。
+- [x] M13.98 多 agent 编排 —— 2026-12-18：`subagent` 新增 `agents`（2-4 个，可选角色
+  researcher/implementer/reviewer）与 `strategy: parallel|pipeline`；pipeline 顺序执行并把
+  上一阶段输出（上限 8k 字符）注入下一阶段，阶段失败即停止并保留已完成阶段。角色指令由
+  `src/agent/roles.ts` 提供，Harness 与 CLI 的 subagent runner 都会加到子 agent 的 system
+  prompt。用真实模型验证两阶段 researcher→reviewer 管线；新增 2 个测试（共 282 个）。

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { buildSystemPrompt } from "./agent/prompt.js";
+import { roleInstruction } from "./agent/roles.js";
 import { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
 import type {
   ChatMessage,
@@ -185,6 +186,7 @@ export class Harness {
         model: this.model,
         systemPrompt: [
           "You are a focused subagent. Complete the assignment using tools, then return a concise result.",
+          ...(roleInstruction(request.role) ? [roleInstruction(request.role)!] : []),
           "",
           this.systemPrompt,
         ].join("\n"),

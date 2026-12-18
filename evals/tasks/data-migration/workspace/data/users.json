@@ -1,0 +1,8 @@
+[
+  { "id": 3, "full_name": "  Grace Hopper ", "email": "GRACE@example.com " },
+  { "id": 1, "full_name": "Ada Lovelace", "email": "ADA@Example.com" },
+  { "id": 2, "full_name": "", "email": "empty@example.com" },
+  { "id": 4, "full_name": "Alan Turing", "email": "alan@example" },
+  { "id": 2, "full_name": "Katherine Johnson", "email": "Katherine@Example.com" },
+  { "id": 5, "full_name": "Edsger Dijkstra", "email": "edsger@example.org" }
+]
