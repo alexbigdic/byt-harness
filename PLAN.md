@@ -471,3 +471,9 @@ PLAN.md
   （等宽页边距、纵/横向、页宽页高，US Letter 默认）与图片块 `align`；sectPr 输出
   pgSz/pgMar。用 python-docx 验证：横向、11×8.5in、0.5in 边距、1 个 inline shape、
   图片段落居中对齐；新增 1 个测试（共 265 个）。
+- [x] M13.94 Web 审批流 —— 2026-12-18：`ApprovalBroker` 用 AsyncLocalStorage 把权限请求
+  路由到发起该运行的 SSE 响应；`POST /api/approvals/:id` 接受 allow/always/deny，120s 超时或
+  连接关闭时拒绝；`serve --ask` 启用，`--no-approvals` 关闭。Web UI 增加审批面板。
+  用脚本化 provider + headless Chrome 端到端验证：面板显示 → 点击 Allow → 文件写入成功。
+  顺带修复 `tool_decision` 事件把 allowed 误判为 undefined、总是打印 ✗ 的问题。
+  新增 4 个测试（共 269 个）。

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
 import type { ImageInput } from "../providers/types.js";
+import { ApprovalBroker, writeSseEvent } from "./approvals.js";
 import { renderSessionMarkdown } from "../export.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
 import { WEB_UI } from "./web.js";
@@ -19,10 +20,15 @@ export interface BytServerOptions {
   defaultSession?: boolean;
   /** Require this bearer token for every /api/* request. */
   token?: string;
+  /** Enables the approval round-trip for gated tool calls. */
+  broker?: ApprovalBroker;
 }
 
 export function createBytServer(options: BytServerOptions): Server {
   const activeSessions = new Set<string>();
+  if (options.broker) {
+    options.harness.gate.setApprover((request) => options.broker!.request(request));
+  }
   return createHttpServer((request, response) => {
     void handleRequest(request, response, options, activeSessions).catch((error) => {
       if (!response.headersSent) sendJson(response, 500, { error: messageOf(error) });
@@ -178,6 +184,31 @@ async function handleRequest(
     }
     return;
   }
+  if (method === "POST" && url.pathname.startsWith("/api/approvals/")) {
+    const id = decodeURIComponent(url.pathname.slice("/api/approvals/".length));
+    if (!options.broker) {
+      sendJson(response, 404, { error: "approvals are disabled" });
+      return;
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await readJson(request, 64 * 1024);
+    } catch (error) {
+      sendJson(response, 400, { error: messageOf(error) });
+      return;
+    }
+    const decision = body.decision;
+    if (decision !== "allow" && decision !== "always" && decision !== "deny") {
+      sendJson(response, 400, { error: 'decision must be "allow", "always" or "deny"' });
+      return;
+    }
+    if (!options.broker.resolve(id, decision)) {
+      sendJson(response, 404, { error: "unknown or expired approval" });
+      return;
+    }
+    sendJson(response, 200, { ok: true, id, decision });
+    return;
+  }
   if (method === "POST" && url.pathname === "/api/run") {
     await runStream(request, response, options, activeSessions);
     return;
@@ -251,6 +282,7 @@ async function runStream(
   let finished = false;
   response.on("close", () => {
     if (sessionId !== undefined) activeSessions.delete(sessionId);
+    options.broker?.denyFor(response);
     if (!finished) controller.abort();
   });
   response.writeHead(200, {
@@ -267,6 +299,7 @@ async function runStream(
   });
 
   try {
+    const consume = async (): Promise<void> => {
     for await (const event of options.harness.stream(prompt, {
       sessionId,
       signal: controller.signal,
@@ -281,6 +314,8 @@ async function runStream(
         writeEvent(response, event.type, event);
       }
     }
+    };
+    await (options.broker ? options.broker.run(response, consume) : consume());
   } catch (error) {
     if (!response.writableEnded) writeEvent(response, "error", { message: messageOf(error) });
   } finally {

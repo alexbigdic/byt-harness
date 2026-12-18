@@ -18,6 +18,9 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   assert.match(WEB_UI, /line\(\(out\.textContent \? /);
   assert.match(WEB_UI, /id="tokens"/);
   assert.match(WEB_UI, /event === 'usage'/);
+  assert.match(WEB_UI, /value\.decision && !value\.decision\.allowed/);
+  assert.match(WEB_UI, /function showApproval/);
+  assert.match(WEB_UI, /\/api\/approvals\//);
   assert.match(WEB_UI, /function shortTitle/);
   assert.match(WEB_UI, /function when/);
   assert.doesNotMatch(WEB_UI, /JSON\.stringify\(\{prompt,session\}\)/);

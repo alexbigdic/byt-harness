@@ -12,6 +12,7 @@ import { parseLspServers } from "../lsp/servers.js";
 import { discoverSkills } from "../skills.js";
 import { Workspace, WorkspaceError } from "../workspace.js";
 import { createBytServer } from "./app.js";
+import { ApprovalBroker } from "./approvals.js";
 
 export const SERVE_HELP = `byt serve — local HTTP API + web UI
 
@@ -25,6 +26,7 @@ Options:
   -m, --model <name>       Model name
       --base-url <url>     OpenAI-compatible API base URL
       --api-key <key>      API key (prefer BYT_API_KEY)
+      --ask                Ask the web UI before each modifying tool call
       --read-only          Deny writes (default)
       --plan               Plan mode
       --yolo               Allow every tool (only for trusted local use)
@@ -32,6 +34,7 @@ Options:
       --plugin <path>      Load a tool plugin module (repeatable)
       --lsp <ext=cmd>      Enable a language server for an extension (repeatable)
       --token <token>      Require a bearer token for /api/* (or BYT_SERVER_TOKEN)
+      --no-approvals       Deny tools that need approval instead of prompting the web UI
       --no-session         Disable session persistence
       --max-turns <n>      Maximum model turns
       --context-window <n> Context window in tokens
@@ -55,6 +58,7 @@ export async function serveMain(argv: string[]): Promise<number> {
   const plugins: string[] = [];
   const lsp: string[] = [];
   let token = process.env.BYT_SERVER_TOKEN;
+  let approvals = true;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -114,6 +118,9 @@ export async function serveMain(argv: string[]): Promise<number> {
         overrides.apiKey = value;
         break;
       }
+      case "--ask":
+        permissionMode = "ask";
+        break;
       case "--read-only":
         permissionMode = "read-only";
         break;
@@ -137,6 +144,9 @@ export async function serveMain(argv: string[]): Promise<number> {
       }
       case "--no-session":
         noSession = true;
+        break;
+      case "--no-approvals":
+        approvals = false;
         break;
       case "--no-sandbox":
         process.env.BYT_SANDBOX = "off";
@@ -244,7 +254,8 @@ export async function serveMain(argv: string[]): Promise<number> {
     maxTokens: config.maxTokens,
     temperature: config.temperature,
   });
-  const server = createBytServer({ harness, sessionStore, token });
+  const broker = approvals ? new ApprovalBroker() : undefined;
+  const server = createBytServer({ harness, sessionStore, token, broker });
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

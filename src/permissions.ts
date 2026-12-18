@@ -30,7 +30,7 @@ export class PermissionGate {
   private readonly mode: PermissionMode;
   private readonly allowPatterns: string[];
   private readonly exactKeys = new Set<string>();
-  private readonly approver: Approver | undefined;
+  private approver: Approver | undefined;
 
   get permissionMode(): PermissionMode {
     return this.mode;
@@ -40,6 +40,11 @@ export class PermissionGate {
     this.mode = options.mode;
     this.allowPatterns = [...(options.allowPatterns ?? [])];
     this.approver = options.approver;
+  }
+
+  /** Replace the interactive approver, e.g. when a server routes prompts to a client. */
+  setApprover(approver: Approver | undefined): void {
+    this.approver = approver;
   }
 
   async check(request: PermissionRequest): Promise<PermissionDecision> {

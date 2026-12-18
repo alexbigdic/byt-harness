@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { Harness } from "../harness.js";
 import { SessionStore } from "../session/store.js";
 import { createTempWorkspace, ScriptedProvider } from "../test-helpers.js";
 import type { Provider } from "../providers/types.js";
 import { createBytServer } from "./app.js";
+import { ApprovalBroker } from "./approvals.js";
 
 test("HTTP server exposes health, UI, and an SSE run", async () => {
   const workspace = await createTempWorkspace();
@@ -431,5 +434,82 @@ test("HTTP sessions can be renamed and deleted", async () => {
   } finally {
     await workspace.cleanup();
     await sessions.cleanup();
+  }
+});
+
+test("HTTP approval flow allows a gated tool call", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call_delta",
+          index: 0,
+          id: "call_1",
+          name: "write_file",
+          argumentsDelta: JSON.stringify({ path: "approved.txt", content: "ok" }),
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text_delta", text: "written" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      permission: { mode: "ask" },
+      sessionStore: null,
+    });
+    const broker = new ApprovalBroker({ timeoutMs: 10_000 });
+    const server = createBytServer({ harness, sessionStore: null, broker });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const response = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "write it" }),
+    });
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let approvalId: string | undefined;
+    while (approvalId === undefined) {
+      const { value, done } = await reader.read();
+      assert.equal(done, false, "stream ended before an approval request");
+      buffer += decoder.decode(value, { stream: true });
+      const index = buffer.indexOf("event: approval");
+      if (index >= 0) {
+        const match = /"id":"([^"]+)"/.exec(buffer.slice(index));
+        if (match) approvalId = match[1];
+      }
+    }
+
+    const post = (id: string, decision: string) =>
+      fetch(`${base}/api/approvals/${id}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+    assert.equal((await post(approvalId, "maybe")).status, 400);
+    assert.equal((await post("unknown-approval", "allow")).status, 404);
+    assert.equal((await post(approvalId, "allow")).status, 200);
+    assert.equal((await post(approvalId, "deny")).status, 404);
+
+    while (true) {
+      const { done } = await reader.read();
+      if (done) break;
+    }
+    assert.equal(await readFile(join(workspace.root, "approved.txt"), "utf8"), "ok");
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
   }
 });

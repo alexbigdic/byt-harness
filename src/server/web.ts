@@ -49,7 +49,11 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .md blockquote{border-left:3px solid var(--line);margin:.25em 0;padding-left:8px;color:var(--muted)}
 .md a{color:var(--accent)}
 .md hr{border:0;border-top:1px solid var(--line);margin:.5em 0}
-#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}.menu{display:none}
+#status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}.approval{border:1px solid #d4a72c;border-radius:8px;padding:8px;background:#241f12;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.approval.hidden{display:none}
+.approval .row{gap:6px}
+.approval button.danger{border-color:#e5484d;color:#ff8b8f}
+.menu{display:none}
 @media(max-width:700px){
   main{grid-template-columns:1fr}
   aside{position:fixed;top:0;bottom:0;left:0;width:78%;max-width:320px;background:var(--bg);z-index:6;transform:translateX(-101%);transition:transform .15s ease;box-shadow:none}
@@ -68,6 +72,7 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 <section class="chat">
 <pre id="output"></pre>
 <div class="composer" id="composer">
+<div id="approval" class="approval hidden"></div>
 <div id="previews"></div>
 <textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
 <div class="hint">Enter 发送 · Shift+Enter 换行 · 可粘贴或拖拽图片</div>
@@ -319,6 +324,33 @@ async function createSession() {
   if (!r.ok) { setStatus('cannot create session'); return; }
   const meta = await r.json(); rememberSession(meta.id); out.textContent = ''; resetTokens(); setStatus('session ' + session); sessions();
 }
+function showApproval(value) {
+  const box = $('approval');
+  box.textContent = '';
+  box.classList.remove('hidden');
+  const text = document.createElement('div');
+  text.textContent = (value.tool || 'tool') + ': ' + (value.summary || '');
+  box.appendChild(text);
+  const row = document.createElement('div');
+  row.className = 'row';
+  for (const [label, decision] of [['Allow', 'allow'], ['Always', 'always'], ['Deny', 'deny']]) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    if (decision === 'deny') button.className = 'danger';
+    button.onclick = () => { void decideApproval(value.id, decision); };
+    row.appendChild(button);
+  }
+  box.appendChild(row);
+}
+function hideApproval() { const box = $('approval'); box.classList.add('hidden'); box.textContent = ''; }
+async function decideApproval(id, decision) {
+  hideApproval();
+  await apiFetch('/api/approvals/' + encodeURIComponent(id), {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({decision}),
+  });
+}
 function handleChunk(chunk) {
   const lines = chunk.split('\\n'); let event = 'message'; let data = '';
   for (const l of lines) { if (l.startsWith('event:')) event = l.slice(6).trim(); else if (l.startsWith('data:')) data += l.slice(5).trim(); }
@@ -329,8 +361,9 @@ function handleChunk(chunk) {
   if (event === 'text_delta') { /* streamed into the markdown block */ }
   else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
-  else if (event === 'tool_decision' && !value.allowed) line('\\n✗ ' + value.name + ': ' + value.reason + '\\n');
+  else if (event === 'tool_decision' && value.decision && !value.decision.allowed) line('\\n✗ ' + value.name + ': ' + (value.decision.reason || 'denied') + '\\n');
   else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; setTokens(); }
+  else if (event === 'approval') showApproval(value);
   else if (event === 'context_compact') line('\\n[context compacted ' + value.beforeTokens + ' → ' + value.afterTokens + ' tokens]\\n');
   else if (event === 'meta' && value.session) { rememberSession(value.session); sessions(); }
   else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
