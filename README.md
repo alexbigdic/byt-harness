@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；276 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；278 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -33,14 +33,14 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 不足：
 
 - 图像输入支持命令行 `--image` 与 Web UI 的粘贴/拖拽/选择；Web 访问仅通过显式工具（`fetch_url` / `web_search`，需审批且受 SSRF 防护），`run_command` 仍默认无网络，`web_search` 依赖 DuckDuckGo 可达性。
-- LSP 通过 `--lsp <ext>=<command>` 接入（如 clangd、rust-analyzer），暂无 IDE 插件；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排为 `subagent`（可并行 2-4 个）。
+- 编辑器集成通过 ACP（`byt acp`，Zed 等）与 LSP 工具（`--lsp <ext>=<command>`）实现，暂无自研 IDE 插件；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排为 `subagent`（可并行 2-4 个）。
 - Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 276 个测试
+pnpm test        # 278 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -112,6 +112,18 @@ macOS `brew install poppler`，Debian/Ubuntu `apt install poppler-utils`；未�
 工作区根目录存在 `AGENTS.md` 或 `CLAUDE.md` 时，会自动作为项目指令加入 system prompt
 （最多 16 KiB）；适合放构建命令、代码规范和禁区。指令文件必须位于工作区内，
 指向外部的符号链接会被忽略，避免把工作区外的文件内容送进模型。
+
+## 编辑器集成（ACP）
+
+`byt acp` 以 stdio 运行一个 Agent Client Protocol 服务器（JSON-RPC 2.0，换行分隔）：
+`initialize`、`session/new`、`session/prompt`（流式 `session/update`）、`session/cancel`。
+Zed 等支持 ACP 的编辑器可以直接把它配置为 agent：
+
+```bash
+byt acp --yolo -C .
+```
+默认 `read-only`；也可以在编辑器配置里传入 `--ask`/`--allow`。
+提示词中的图片块会作为 `image_url` 转发给模型。
 
 ## HTTP API 与 Web UI
 

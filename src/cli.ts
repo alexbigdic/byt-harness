@@ -40,6 +40,7 @@ import { Workspace, WorkspaceError } from "./workspace.js";
 import { loadImageInputs } from "./images.js";
 import { MemoryStore } from "./memory/store.js";
 import { memoryMain } from "./memory-cli.js";
+import { acpMain } from "./acp/cli.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
 
@@ -52,6 +53,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "doctor") return doctorMain(argv.slice(1));
   if (argv[0] === "init") return initMain(argv.slice(1));
   if (argv[0] === "memory") return memoryMain(argv.slice(1));
+  if (argv[0] === "acp") return acpMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
   if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
   const parsed = parseArgs(argv);

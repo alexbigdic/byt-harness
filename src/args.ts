@@ -18,6 +18,7 @@ Usage:
   byt export [options] <id> | --latest
   byt sessions [options]            List recent sessions
   byt memory <list|add|search|remove> [options]
+  byt acp [options]                 Agent Client Protocol server (stdio)
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)

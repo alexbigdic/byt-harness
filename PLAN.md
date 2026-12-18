@@ -483,3 +483,8 @@ PLAN.md
   文档 0.35），向量后端失败时自动退回词法。OpenCode Go 没有 embeddings 端点（404），
   所以默认仍是本地哈希向量。新增 7 个测试（共 276 个）；检索评测 recall@3 0.95、
   MRR 0.95 不回归。
+- [x] M13.96 编辑器集成（ACP）—— 2026-12-18：新增 `byt acp`：stdio 换行分隔的 JSON-RPC 2.0，
+  支持 initialize/authenticate/session-new/session-prompt/session-cancel，流式
+  `session/update`（文本块、tool_call/tool_call_update），按 ACP 会话保留历史并支持取消;
+  图片块转发为 image_url。用真实模型通过 stdio 验证：初始化、会话、流式回复、跨 prompt
+  历史、正常退出；新增 2 个测试（共 278 个）。
