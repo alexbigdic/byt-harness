@@ -488,3 +488,7 @@ PLAN.md
   `session/update`（文本块、tool_call/tool_call_update），按 ACP 会话保留历史并支持取消;
   图片块转发为 image_url。用真实模型通过 stdio 验证：初始化、会话、流式回复、跨 prompt
   历史、正常退出；新增 2 个测试（共 278 个）。
+- [x] M13.97 Office 主题与复杂布局 —— 2026-12-18：DOCX 新增 `theme`（默认字体/字号/
+  标题颜色，同时写入 docDefaults 与 Normal）、页眉、页脚、PAGE 页码域和封面页；
+  PPTX 新增 `theme`（标题/正文字体与标题颜色）。用 python-docx 验证页眉/页脚文本、
+  页码域、封面顺序、默认字体 Georgia 12pt 与标题颜色；新增 2 个测试（共 280 个）。

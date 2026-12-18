@@ -11,6 +11,14 @@ const MAX_PPTX_BYTES = 20 * 1024 * 1024;
 
 const schema = z.object({
   path: z.string().min(1).describe("Destination .pptx path relative to the workspace root"),
+  theme: z
+    .object({
+      heading_font: z.string().optional().describe("Font for titles"),
+      body_font: z.string().optional().describe("Font for body text"),
+      accent_color: z.string().regex(/^#?[0-9A-Fa-f]{6}$/).optional().describe("Title color, RRGGBB"),
+    })
+    .optional()
+    .describe("Optional presentation theme"),
   slides: z
     .preprocess(parseJsonArray, z.array(
       z.object({
@@ -123,7 +131,16 @@ export const writePptxTool = defineTool({
         return { ...rest, ...(images.length > 0 ? { images } : {}) };
       }),
     );
-    const data = await buildPptx({ slides });
+    const data = await buildPptx({
+      slides,
+      theme: input.theme
+        ? {
+            headingFont: input.theme.heading_font,
+            bodyFont: input.theme.body_font,
+            accentColor: input.theme.accent_color?.replace(/^#/, ""),
+          }
+        : undefined,
+    });
     if (data.length > MAX_PPTX_BYTES) {
       throw new ToolError(`Generated PPTX is too large (${data.length} bytes; max ${MAX_PPTX_BYTES})`);
     }

@@ -21,6 +21,30 @@ export interface DocxPageOptions {
   /** Page size in inches (default US Letter). */
   widthInches?: number;
   heightInches?: number;
+  /** Text shown in the page header. */
+  header?: string;
+  /** Text shown in the page footer. */
+  footer?: string;
+  /** Add a PAGE field to the footer. */
+  pageNumbers?: boolean;
+  /** Insert a title page before the content. */
+  cover?: DocxCover;
+}
+
+export interface DocxCover {
+  title: string;
+  subtitle?: string;
+  author?: string;
+  date?: string;
+}
+
+export interface DocxThemeOptions {
+  /** Default font family for the document. */
+  fontFamily?: string;
+  /** Default font size in points (default 11). */
+  baseSizePt?: number;
+  /** RRGGBB accent color used for headings. */
+  accentColor?: string;
 }
 
 export type DocxBlock =
@@ -63,8 +87,13 @@ export function textToBlocks(text: string): DocxBlock[] {
 }
 
 /** Build a DOCX with structured blocks (or plain text for backwards compatibility). */
-export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buffer {
-  const blocks = typeof content === "string" ? textToBlocks(content) : content;
+export function buildDocx(
+  content: DocxContent,
+  page: DocxPageOptions = {},
+  theme: DocxThemeOptions = {},
+): Buffer {
+  const provided = typeof content === "string" ? textToBlocks(content) : content;
+  const blocks = [...(page.cover ? coverBlocks(page.cover) : []), ...provided];
   if (blocks.length === 0) throw new Error("DOCX needs at least one block");
   if (blocks.length > MAX_BLOCKS) throw new Error(`DOCX block limit is ${MAX_BLOCKS}`);
   const margin = page.marginInches ?? 1;
@@ -74,12 +103,35 @@ export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buf
   if (!(width >= 3) || !(height >= 3) || width > 30 || height > 30) {
     throw new Error("page size must be between 3 and 30 inches");
   }
+  const fontFamily = theme.fontFamily?.trim();
+  if (fontFamily && !/^[A-Za-z0-9 _.-]{1,64}$/.test(fontFamily)) {
+    throw new Error("invalid font family");
+  }
+  const baseSizePt = theme.baseSizePt ?? 11;
+  if (!(baseSizePt >= 6) || baseSizePt > 48) {
+    throw new Error("font size must be between 6 and 48 points");
+  }
+  const accentColor = theme.accentColor?.replace(/^#/, "");
+  if (accentColor !== undefined && !/^[0-9A-Fa-f]{6}$/.test(accentColor)) {
+    throw new Error("accent color must be RRGGBB");
+  }
+  const headerText = page.header?.trim() ?? "";
+  const footerText = page.footer?.trim() ?? "";
+  if (headerText.length > 500 || footerText.length > 500) {
+    throw new Error("header and footer are limited to 500 characters");
+  }
+  const wantsFooter = footerText !== "" || page.pageNumbers === true;
   const landscape = page.orientation === "landscape";
   const pageWidth = Math.round((landscape ? height : width) * 1440);
   const pageHeight = Math.round((landscape ? width : height) * 1440);
   const marginTwips = Math.round(margin * 1440);
+  const headerRef =
+    headerText === "" ? "" : '<w:headerReference w:type="default" r:id="rIdHeader"/>';
+  const footerRef =
+    wantsFooter ? '<w:footerReference w:type="default" r:id="rIdFooter"/>' : "";
   const section =
-    `<w:sectPr><w:pgSz w:w="${pageWidth}" w:h="${pageHeight}"${landscape ? ' w:orient="landscape"' : ""}/>` +
+    `<w:sectPr>${headerRef}${footerRef}` +
+    `<w:pgSz w:w="${pageWidth}" w:h="${pageHeight}"${landscape ? ' w:orient="landscape"' : ""}/>` +
     `<w:pgMar w:top="${marginTwips}" w:right="${marginTwips}" w:bottom="${marginTwips}" ` +
     `w:left="${marginTwips}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
 
@@ -96,6 +148,12 @@ export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buf
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        (headerText === ""
+          ? ""
+          : '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>') +
+        (wantsFooter
+          ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
+          : "") +
         imageContentTypes(ctx) +
         "</Types>",
     },
@@ -119,11 +177,17 @@ export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buf
               `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${xmlEscape(rel.target)}"${rel.mode ? ` TargetMode="${rel.mode}"` : ""}/>`,
           )
           .join("") +
+        (headerText === ""
+          ? ""
+          : '<Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>') +
+        (wantsFooter
+          ? '<Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+          : "") +
         "</Relationships>",
     },
     {
       name: "word/styles.xml",
-      data: buildStyles(),
+      data: buildStyles({ fontFamily, baseSizePt, accentColor }),
     },
     {
       name: "word/document.xml",
@@ -138,6 +202,8 @@ export function buildDocx(content: DocxContent, page: DocxPageOptions = {}): Buf
         section +
         "</w:body></w:document>",
     },
+    ...(headerText === "" ? [] : [{ name: "word/header1.xml", data: headerXml(headerText) }]),
+    ...(wantsFooter ? [{ name: "word/footer1.xml", data: footerXml(footerText, page.pageNumbers === true) }] : []),
     ...ctx.media.map((item) => ({ name: `word/media/${item.name}`, data: item.data })),
   ]);
 }
@@ -306,13 +372,72 @@ function table(block: Extract<DocxBlock, { type: "table" }>, ctx: DocxContext): 
   );
 }
 
-function buildStyles(): string {
+function coverBlocks(cover: DocxCover): DocxBlock[] {
+  const blocks: DocxBlock[] = [
+    { type: "paragraph", text: "", align: "center" },
+    { type: "paragraph", text: "", align: "center" },
+    { type: "heading", text: cover.title, level: 1, align: "center" },
+  ];
+  if (cover.subtitle) blocks.push({ type: "paragraph", text: cover.subtitle, align: "center" });
+  if (cover.author) blocks.push({ type: "paragraph", text: cover.author, align: "center" });
+  if (cover.date) blocks.push({ type: "paragraph", text: cover.date, align: "center" });
+  blocks.push({ type: "page_break" });
+  return blocks;
+}
+
+function headerXml(text: string): string {
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:p><w:pPr><w:jc w:val="right"/></w:pPr>' +
+    '<w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr>' +
+    `<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>` +
+    "</w:hdr>"
+  );
+}
+
+function footerXml(text: string, pageNumbers: boolean): string {
+  const parts: string[] = [];
+  if (text) {
+    parts.push(
+      '<w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr>' +
+        `<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`,
+    );
+  }
+  if (text && pageNumbers) {
+    parts.push('<w:r><w:t xml:space="preserve"> · </w:t></w:r>');
+  }
+  if (pageNumbers) {
+    parts.push(
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>',
+      '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>',
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+      '<w:r><w:t>1</w:t></w:r>',
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+    );
+  }
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${parts.join("")}</w:p>` +
+    "</w:ftr>"
+  );
+}
+
+function buildStyles(
+  theme: { fontFamily?: string; baseSizePt?: number; accentColor?: string } = {},
+): string {
+  const baseSize = Math.round((theme.baseSizePt ?? 11) * 2);
+  const fonts = theme.fontFamily
+    ? `<w:rFonts w:ascii="${xmlEscape(theme.fontFamily)}" w:hAnsi="${xmlEscape(theme.fontFamily)}" w:cs="${xmlEscape(theme.fontFamily)}"/>`
+    : "";
+  const headingColor = theme.accentColor ? `<w:color w:val="${theme.accentColor}"/>` : "";
   const headingStyles = [1, 2, 3, 4, 5, 6]
     .map(
       (level) =>
         `<w:style w:type="paragraph" w:styleId="Heading${level}">` +
         `<w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/>` +
-        `<w:rPr><w:b/><w:sz w:val="${headingSize(level)}"/></w:rPr>` +
+        `<w:rPr><w:b/>${headingColor}<w:sz w:val="${headingSize(level)}"/></w:rPr>` +
         '<w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr>' +
         "</w:style>",
     )
@@ -320,8 +445,8 @@ function buildStyles(): string {
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>' +
-    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    `<w:docDefaults><w:rPrDefault><w:rPr>${fonts}<w:sz w:val="${baseSize}"/><w:szCs w:val="${baseSize}"/></w:rPr></w:rPrDefault></w:docDefaults>` +
+    `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr>${fonts}<w:sz w:val="${baseSize}"/><w:szCs w:val="${baseSize}"/></w:rPr></w:style>` +
     '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>' +
     '<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
     headingStyles +

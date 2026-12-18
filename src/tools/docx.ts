@@ -63,9 +63,29 @@ const schema = z.object({
       orientation: z.enum(["portrait", "landscape"]).optional(),
       width_inches: z.number().min(3).max(30).optional().describe("Page width (default 8.5)"),
       height_inches: z.number().min(3).max(30).optional().describe("Page height (default 11)"),
+      header: z.string().max(500).optional().describe("Header text on every page"),
+      footer: z.string().max(500).optional().describe("Footer text on every page"),
+      page_numbers: z.boolean().optional().describe("Add a page number field to the footer"),
+      cover: z
+        .object({
+          title: z.string().min(1),
+          subtitle: z.string().optional(),
+          author: z.string().optional(),
+          date: z.string().optional(),
+        })
+        .optional()
+        .describe("Insert a title page before the content"),
     })
     .optional()
-    .describe("Optional page size, orientation and margins"),
+    .describe("Optional page size, orientation, margins, header/footer and cover page"),
+  theme: z
+    .object({
+      font_family: z.string().optional().describe("Default font family"),
+      base_size_pt: z.number().min(6).max(48).optional().describe("Default font size in points"),
+      accent_color: z.string().regex(/^#?[0-9A-Fa-f]{6}$/).optional().describe("Heading color, RRGGBB"),
+    })
+    .optional()
+    .describe("Optional document theme"),
 });
 
 /**
@@ -129,12 +149,27 @@ export const writeDocxTool = defineTool({
             orientation: input.page.orientation,
             widthInches: input.page.width_inches,
             heightInches: input.page.height_inches,
+            header: input.page.header,
+            footer: input.page.footer,
+            pageNumbers: input.page.page_numbers,
+            cover: input.page.cover,
+          }
+        : {};
+      const theme = input.theme
+        ? {
+            fontFamily: input.theme.font_family,
+            baseSizePt: input.theme.base_size_pt,
+            accentColor: input.theme.accent_color,
           }
         : {};
       data =
         typeof content === "string"
-          ? buildDocx(content, page)
-          : buildDocx(await Promise.all(content.map((block) => toBuilderBlock(block, ctx))), page);
+          ? buildDocx(content, page, theme)
+          : buildDocx(
+              await Promise.all(content.map((block) => toBuilderBlock(block, ctx))),
+              page,
+              theme,
+            );
     } catch (error) {
       throw new ToolError(error instanceof Error ? error.message : String(error));
     }

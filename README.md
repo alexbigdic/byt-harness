@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；278 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；280 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 278 个测试
+pnpm test        # 280 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -314,7 +314,7 @@ pnpm byt --lsp cpp=clangd --lsp rs=rust-analyzer "修复 main.cpp 的编译错�
 artifact 目录。`write_docx` 用纯文本生成简单 Word
 （每行一个段落）；`write_xlsx` 用行/列数据生成 Excel（可多工作表、自动列宽、单元格样式
 `{value, style:{bold,italic,color,fill,format}}`、超链接 `link`、合并单元格 `merges`、
-冻结窗格 `freeze` 和原生图表 `{type,categories,values}`），字符串按字面写入，不会变成公式；`write_pptx` 生成宽屏演示文稿（标题/副标题/嵌套要点（可带超链接）/表格/图片/图表/备注）。三者写入前都走正常审批。
+冻结窗格 `freeze` 和原生图表 `{type,categories,values}`），字符串按字面写入，不会变成公式；`write_pptx` 生成宽屏演示文稿（标题/副标题/嵌套要点（可带超链接）/表格/图片/图表/备注），`theme` 可设置标题/正文字体与标题颜色。三者写入前都走正常审批。
 
 `edit_file` 支持 `edits:[...]` 批量原子编辑：多处替换一次性完成，任一处失败则整批不写入；原有的 `old_string`/`new_string` 单处编辑完全兼容。
 

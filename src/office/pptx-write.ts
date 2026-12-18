@@ -49,8 +49,16 @@ export interface PptxSlideInput {
   notes?: string;
 }
 
+export interface PptxTheme {
+  headingFont?: string;
+  bodyFont?: string;
+  /** RRGGBB color for slide titles. */
+  accentColor?: string;
+}
+
 export interface PptxInput {
   slides: PptxSlideInput[];
+  theme?: PptxTheme;
 }
 
 const MAX_SLIDES = 100;
@@ -72,6 +80,7 @@ interface PptxInstanceLike {
   layout: string;
   author: string;
   subject: string;
+  theme?: { headFontFace?: string; bodyFontFace?: string };
   ChartType: Record<string, string>;
   addSlide(): PptxSlideLike;
   write(options: { outputType: "nodebuffer" }): Promise<unknown>;
@@ -88,6 +97,12 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "byt-harness";
   pptx.subject = "Created by byt-harness";
+  if (input.theme?.headingFont) {
+    pptx.theme = {
+      headFontFace: input.theme.headingFont,
+      bodyFontFace: input.theme.bodyFont ?? input.theme.headingFont,
+    };
+  }
 
   for (const [index, item] of input.slides.entries()) {
     const title = item.title.trim();
@@ -108,7 +123,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
       h: 0.9,
       fontSize: 28,
       bold: true,
-      color: "1F2937",
+      color: input.theme?.accentColor ?? "1F2937",
       breakLine: false,
     });
     if (item.subtitle) {

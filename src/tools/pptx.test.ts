@@ -206,3 +206,29 @@ test("write_pptx links bullet text", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_pptx applies a theme", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writePptxTool.execute(
+      {
+        path: "themed.pptx",
+        theme: { heading_font: "Georgia", body_font: "Verdana", accent_color: "FF0000" },
+        slides: [{ title: "Hi" }],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "themed.pptx")));
+    const theme = entries.get("ppt/theme/theme1.xml")!.toString("utf8");
+    assert.match(theme, /Georgia/);
+    assert.match(theme, /Verdana/);
+    assert.match(entries.get("ppt/slides/slide1.xml")!.toString("utf8"), /FF0000/);
+  } finally {
+    await temp.cleanup();
+  }
+});

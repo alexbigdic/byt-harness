@@ -308,3 +308,44 @@ test("write_docx honors page setup and image alignment", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_docx adds a theme, header, footer page numbers and a cover", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writeDocxTool.execute(
+      {
+        path: "themed.docx",
+        content: "Body text",
+        page: {
+          header: "Confidential",
+          footer: "Acme Corp",
+          page_numbers: true,
+          cover: { title: "Q4 Report", subtitle: "Revenue", author: "byt" },
+        },
+        theme: { font_family: "Georgia", base_size_pt: 12, accent_color: "1F4E79" },
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "themed.docx")));
+    const document = entries.get("word/document.xml")!.toString("utf8");
+    const styles = entries.get("word/styles.xml")!.toString("utf8");
+    assert.match(document, /<w:headerReference w:type="default" r:id="rIdHeader"\/>/);
+    assert.match(document, /<w:footerReference w:type="default" r:id="rIdFooter"\/>/);
+    assert.match(entries.get("word/header1.xml")!.toString("utf8"), /Confidential/);
+    const footer = entries.get("word/footer1.xml")!.toString("utf8");
+    assert.match(footer, /Acme Corp/);
+    assert.match(footer, /PAGE/);
+    assert.match(styles, /w:ascii="Georgia"/);
+    assert.match(styles, /<w:sz w:val="24"\/>/);
+    assert.match(styles, /<w:color w:val="1F4E79"\/>/);
+    assert.ok(document.indexOf("Q4 Report") < document.indexOf("Body text"), "cover comes first");
+    assert.match(document, /<w:br w:type="page"\/>/);
+  } finally {
+    await temp.cleanup();
+  }
+});
