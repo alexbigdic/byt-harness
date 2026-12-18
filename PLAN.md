@@ -497,3 +497,6 @@ PLAN.md
   上一阶段输出（上限 8k 字符）注入下一阶段，阶段失败即停止并保留已完成阶段。角色指令由
   `src/agent/roles.ts` 提供，Harness 与 CLI 的 subagent runner 都会加到子 agent 的 system
   prompt。用真实模型验证两阶段 researcher→reviewer 管线；新增 2 个测试（共 282 个）。
+- [x] M13.99 数据迁移评测 —— 2026-12-18：新增 `data-migration`：读迁移规范、改 3 个源文件、
+  通过既有测试，并用 `write_xlsx` 写出 `Users` 表；verify 独立校验归一化结果与 XLSX 内容。
+  参考解通过，SubQ Savant 1.4 Free 9 turns / 95,392 tokens 通过；共 39 个任务。
