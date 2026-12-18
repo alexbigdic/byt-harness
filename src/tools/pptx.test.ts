@@ -172,3 +172,37 @@ test("write_pptx embeds images and charts", async () => {
     await temp.cleanup();
   }
 });
+
+test("write_pptx links bullet text", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const ctx: ToolContext = {
+      workspace: new Workspace(temp.root),
+      signal: new AbortController().signal,
+      todos: { items: [] },
+    };
+    await writePptxTool.execute(
+      {
+        path: "links.pptx",
+        slides: [
+          {
+            title: "Links",
+            bullets: [
+              { text: "docs", link: "https://example.com/docs" },
+              "plain",
+            ],
+          },
+        ],
+      },
+      ctx,
+    );
+    const entries = readZipEntries(await readFile(join(temp.root, "links.pptx")));
+    const slide = entries.get("ppt/slides/slide1.xml")!.toString("utf8");
+    assert.match(slide, /<a:hlinkClick r:id="rId\d+"/);
+    const rels = entries.get("ppt/slides/_rels/slide1.xml.rels")!.toString("utf8");
+    assert.match(rels, /Target="https:\/\/example\.com\/docs"/);
+    assert.match(rels, /TargetMode="External"/);
+  } finally {
+    await temp.cleanup();
+  }
+});

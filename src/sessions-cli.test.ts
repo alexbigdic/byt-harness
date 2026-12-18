@@ -79,3 +79,30 @@ test("byt sessions -C matches a symlinked workspace path", async () => {
     await linkRoot.cleanup();
   }
 });
+
+test("byt sessions renames and deletes by short id", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const store = new SessionStore(temp.root);
+    const meta = await store.create({ workspace: process.cwd(), model: "m", title: "before" });
+    const env = { ...process.env, BYT_SESSIONS_DIR: temp.root };
+    const run = (...args: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--import", "tsx", "src/cli.ts", "sessions", ...args],
+        { cwd: process.cwd(), env, encoding: "utf8" },
+      );
+
+    const renamed = run("rename", shortId(meta.id), "after", "rename");
+    assert.equal(renamed.status, 0, renamed.stderr);
+    assert.match(renamed.stdout, /Renamed/);
+    assert.equal((await store.loadMeta(meta.id)).title, "after rename");
+
+    const deleted = run("delete", shortId(meta.id));
+    assert.equal(deleted.status, 0, deleted.stderr);
+    assert.match(deleted.stdout, /Deleted/);
+    await assert.rejects(() => store.loadMeta(meta.id));
+  } finally {
+    await temp.cleanup();
+  }
+});

@@ -4,6 +4,8 @@ export interface PptxBullet {
   level?: number;
   /** Render this bullet in bold. */
   bold?: boolean;
+  /** External hyperlink applied to the bullet text. */
+  link?: string;
 }
 
 export interface PptxTable {
@@ -137,6 +139,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
             indentLevel: level,
             fontSize: 18 - level * 2,
             bold: bullet.bold === true,
+            ...(bullet.link ? { hyperlink: { url: bullet.link } } : {}),
           },
         };
       });

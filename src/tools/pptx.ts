@@ -24,11 +24,17 @@ const schema = z.object({
                 text: z.string().describe("Bullet text"),
                 level: z.number().int().min(0).max(4).optional().describe("Nesting depth, 0-based"),
                 bold: z.boolean().optional().describe("Render in bold"),
+                link: z
+                  .string()
+                  .url()
+                  .startsWith("http")
+                  .optional()
+                  .describe("External hyperlink URL"),
               }),
             ]),
           )
           .optional()
-          .describe("Body bullets as strings or {text, level?, bold?} objects"),
+          .describe("Body bullets as strings or {text, level?, bold?, link?} objects"),
         table: z
           .object({
             rows: z.array(z.array(z.string())).min(1).describe("Table rows in order"),

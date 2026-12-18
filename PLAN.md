@@ -456,3 +456,6 @@ PLAN.md
 - [x] M13.89 XLSX 超链接/合并/冻结窗格 —— 2026-12-18：`write_xlsx` 单元格支持
   `link`（外部关系，与图表共用 sheet rels 且 rId 不冲突）、每表 `merges` 与 `freeze`；
   用 openpyxl 验证超链接目标、合并范围和 `freeze_panes`；新增 1 个测试（共 260 个）。
+- [x] M13.90 PPTX 链接与 sessions 子命令 —— 2026-12-18：PPTX 要点支持 `link`（生成
+  `a:hlinkClick` 与外部关系）；`byt sessions rename <id> <title>` 与
+  `byt sessions delete <id>`（支持短 ID 前缀）。新增 2 个测试（共 262 个）。

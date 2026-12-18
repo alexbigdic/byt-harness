@@ -2,10 +2,12 @@ import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { SessionStore, shortId } from "./session/store.js";
 
-const SESSIONS_HELP = `byt sessions — list recent sessions
+const SESSIONS_HELP = `byt sessions — list and manage sessions
 
 Usage:
   byt sessions [options]
+  byt sessions rename <id-or-prefix> <title>
+  byt sessions delete <id-or-prefix>
 
 Options:
   -C, --workspace <dir>  Only show sessions for this workspace
@@ -60,6 +62,36 @@ function title(text: string): string {
 }
 
 export async function sessionsMain(argv: string[]): Promise<number> {
+  const [subcommand, ...rest] = argv;
+  if (subcommand === "rename" || subcommand === "delete" || subcommand === "rm") {
+    const store = new SessionStore();
+    const selector = rest[0];
+    if (!selector) {
+      process.stderr.write(`byt sessions ${subcommand}: missing session id\n`);
+      return 2;
+    }
+    try {
+      const meta = await store.resolve(selector);
+      if (subcommand === "rename") {
+        const nextTitle = rest.slice(1).join(" ").trim();
+        if (!nextTitle) {
+          process.stderr.write("byt sessions rename: missing title\n");
+          return 2;
+        }
+        const updated = await store.rename(meta.id, nextTitle);
+        process.stdout.write(`Renamed ${shortId(updated.id)} to "${updated.title}".\n`);
+      } else {
+        await store.remove(meta.id);
+        process.stdout.write(`Deleted ${shortId(meta.id)}.\n`);
+      }
+      return 0;
+    } catch (error) {
+      process.stderr.write(
+        `byt sessions ${subcommand}: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return 1;
+    }
+  }
   const parsed = parse(argv);
   if ("help" in parsed) {
     process.stdout.write(SESSIONS_HELP);
