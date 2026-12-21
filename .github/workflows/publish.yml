@@ -1,8 +1,11 @@
 name: Publish
 
-# Manual trigger only: pushing a tag must never publish by accident.
+# Publish deliberately: either by publishing a GitHub Release or by hand.
+# A plain tag push never publishes, because this repo tags every small change.
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -33,6 +36,24 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - run: pnpm install --frozen-lockfile
+
+      # Refuse mismatched or already-published versions before doing any work.
+      - name: Check version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+            if [ "v$VERSION" != "$TAG" ]; then
+              echo "Release tag $TAG does not match package version $VERSION" >&2
+              exit 1
+            fi
+          fi
+          if npm view "byt-harness@$VERSION" version >/dev/null 2>&1; then
+            echo "byt-harness@$VERSION is already published" >&2
+            exit 1
+          fi
+          echo "publishing byt-harness@$VERSION"
+
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

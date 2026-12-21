@@ -500,3 +500,7 @@ PLAN.md
 - [x] M13.99 数据迁移评测 —— 2026-12-18：新增 `data-migration`：读迁移规范、改 3 个源文件、
   通过既有测试，并用 `write_xlsx` 写出 `Users` 表；verify 独立校验归一化结果与 XLSX 内容。
   参考解通过，SubQ Savant 1.4 Free 9 turns / 95,392 tokens 通过；共 39 个任务。
+- [x] M13.100 发布 workflow 自动化与首发 —— 2026-12-21：`byt-harness@0.70.1` 已发布到
+  npm（`latest` 指向 0.70.1，`npx byt-harness --version` 输出 0.70.1）；`publish.yml`
+  增加 `release: published` 触发、保留手动触发，并在构建前校验 release tag 与
+  package.json 版本一致、该版本尚未发布。普通 tag push 仍不会触发发布。
