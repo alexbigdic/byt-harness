@@ -42,6 +42,8 @@ import { loadImageInputs } from "./images.js";
 import { MemoryStore } from "./memory/store.js";
 import { memoryMain } from "./memory-cli.js";
 import { acpMain } from "./acp/cli.js";
+import { undoMain } from "./undo-cli.js";
+import { CheckpointStore } from "./checkpoints.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
 
@@ -55,6 +57,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "init") return initMain(argv.slice(1));
   if (argv[0] === "memory") return memoryMain(argv.slice(1));
   if (argv[0] === "acp") return acpMain(argv.slice(1));
+  if (argv[0] === "undo") return undoMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
   if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
   const parsed = parseArgs(argv);
@@ -169,6 +172,7 @@ async function main(argv: string[]): Promise<number> {
     sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
   const memory = MemoryStore.fromEnvironment();
+  const checkpoints = new CheckpointStore();
   let userImages;
   try {
     userImages = await loadImageInputs(parsed.images);
@@ -276,6 +280,7 @@ async function main(argv: string[]): Promise<number> {
       trace,
       artifactDir,
       memory,
+      checkpoints,
     });
     try {
       return await runTui({
@@ -312,6 +317,7 @@ async function main(argv: string[]): Promise<number> {
       trace,
       artifactDir,
       memory,
+      checkpoints,
     });
     try {
       return await chatMain({
@@ -397,6 +403,7 @@ async function main(argv: string[]): Promise<number> {
       lspServers,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       memory,
+      checkpoints,
       onMessage: activeSession
         ? async (message) => {
             await activeSession.store.append(activeSession.id, message);

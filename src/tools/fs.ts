@@ -150,6 +150,7 @@ export const writeFileTool = defineTool({
     const info = await stat(abs).catch(() => null);
     if (info?.isDirectory()) throw new ToolError(`Path is a directory: ${input.path}`);
     await mkdir(dirname(abs), { recursive: true });
+    await ctx.checkpoint?.capture(abs);
     await atomicWrite(abs, input.content);
     invalidateReadCache(abs);
     return `Wrote ${Buffer.byteLength(input.content)} bytes to ${ctx.workspace.relative(abs)}.`;
@@ -213,6 +214,7 @@ export const editFileTool = defineTool({
     } catch (error) {
       throw new ToolError(error instanceof Error ? error.message : String(error));
     }
+    await ctx.checkpoint?.capture(abs);
     await atomicWrite(abs, updated);
     invalidateReadCache(abs);
     return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${ctx.workspace.relative(abs)}.`;

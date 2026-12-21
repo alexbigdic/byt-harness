@@ -4,6 +4,7 @@ import type { AgentEvent } from "./agent/loop.js";
 import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
+import { CheckpointStore } from "./checkpoints.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -352,6 +353,19 @@ function TuiApp({
         messagesRef.current = [];
         setUsage(null);
         setEntries([{ id: nextId.current++, kind: "info", text: `deleted ${deleted.slice(0, 8)}; new conversation` }]);
+        return;
+      }
+      case "/undo": {
+        try {
+          const result = await new CheckpointStore().undo();
+          addEntry(
+            "info",
+            `undid ${result.id} (${result.label}): ${result.restored.length} restored, ` +
+              `${result.removed.length} removed${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}`,
+          );
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+        }
         return;
       }
       case "/new": {

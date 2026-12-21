@@ -18,6 +18,7 @@ import type { Skill } from "./skills.js";
 import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
 import type { LspServerCommand } from "./lsp/servers.js";
+import type { CheckpointStore } from "./checkpoints.js";
 import type { MemoryStore } from "./memory/store.js";
 import { Workspace } from "./workspace.js";
 
@@ -43,6 +44,8 @@ export interface HarnessOptions {
   sessionStore?: SessionStore | null;
   /** Long-term memory used by the memory tools. */
   memory?: MemoryStore;
+  /** Enables checkpoints so file changes can be undone. */
+  checkpoints?: CheckpointStore;
   /** Language servers by file extension for the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
   /** Optional directory for spilling oversized tool results. */
@@ -92,6 +95,7 @@ export class Harness {
   readonly temperature?: number;
   readonly trace?: TraceSink;
   readonly memory?: MemoryStore;
+  readonly checkpoints?: CheckpointStore;
   readonly skills?: Skill[];
 
   constructor(options: HarnessOptions) {
@@ -121,6 +125,7 @@ export class Harness {
     this.temperature = options.temperature;
     this.trace = options.trace;
     this.memory = options.memory;
+    this.checkpoints = options.checkpoints;
     this.systemPrompt =
       options.systemPrompt ??
       buildSystemPrompt({

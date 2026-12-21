@@ -8,6 +8,7 @@ import type { LspServerCommand } from "../lsp/servers.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
 import type { TraceSink } from "../trace.js";
+import type { CheckpointStore } from "../checkpoints.js";
 import type { MemoryStore } from "../memory/store.js";
 import type { Workspace } from "../workspace.js";
 
@@ -39,6 +40,8 @@ export interface AgentRunOptions {
   runSubagent?: ToolContext["runSubagent"];
   /** Shared long-term memory store for the memory tools. */
   memory?: MemoryStore;
+  /** Enables file checkpoints around modifying tool calls. */
+  checkpoints?: CheckpointStore;
   /** Language servers available to the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
   /** Directory for spilling oversized tool results so the model can page them. */
@@ -281,15 +284,20 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
 
     const results = new Map<string, { ok: boolean; content: string }>();
     const runOne = async (entry: PreparedCall & { input: unknown; tool: Tool }): Promise<void> => {
+      const checkpoint = options.checkpoints && !entry.tool.readOnly
+        ? await options.checkpoints.begin(`${entry.tool.name} ${entry.call.id}`, options.workspace.root).catch(() => undefined)
+        : undefined;
       try {
         const content = await options.registry.execute(
           entry.call.function.name,
           entry.input,
-          context,
+          checkpoint ? { ...context, checkpoint } : context,
         );
         results.set(entry.call.id, { ok: true, content });
       } catch (error) {
         results.set(entry.call.id, { ok: false, content: `Error: ${errorText(error)}` });
+      } finally {
+        await checkpoint?.commit().catch(() => undefined);
       }
     };
 

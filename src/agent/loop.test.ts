@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { PermissionGate } from "../permissions.js";
@@ -352,5 +352,31 @@ test("stops before a new turn after the cumulative token budget is reached", asy
     assert.match(error.error.message, /total token budget/);
   } finally {
     await temp.cleanup();
+  }
+});
+
+test("checkpoints capturing a tool call can be undone", async () => {
+  const temp = await createTempWorkspace();
+  const storeDir = await createTempWorkspace();
+  try {
+    const target = join(temp.root, "a.txt");
+    await writeFile(target, "before\n");
+    const provider = new ScriptedProvider([
+      toolCallScript("write_file", JSON.stringify({ path: "a.txt", content: "after\n" })),
+      finalScript("Done."),
+    ]);
+    const checkpoints = new (await import("../checkpoints.js")).CheckpointStore(storeDir.root);
+    const events = await collectEvents(runAgent(options(provider, temp.root, { checkpoints })));
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(await readFile(target, "utf8"), "after\n");
+
+    const metas = await checkpoints.list();
+    assert.equal(metas.length, 1);
+    assert.match(metas[0]!.label, /^write_file /);
+    await checkpoints.undo();
+    assert.equal(await readFile(target, "utf8"), "before\n");
+  } finally {
+    await temp.cleanup();
+    await storeDir.cleanup();
   }
 });

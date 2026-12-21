@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；282 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；288 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 282 个测试
+pnpm test        # 288 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -212,6 +212,22 @@ pnpm byt mcp-serve --read-only --workspace .
 ```
 
 MCP server 使用与 CLI 相同的权限门；默认不提供认证，不要暴露到不可信进程。
+
+## 撤销文件改动
+
+`write_file` / `edit_file` 在修改前会自动备份原文件（checkpoint），可以一键撤销：
+
+```bash
+byt undo                 # 撤销最近一次改动（TTY 下会确认）
+byt undo --list          # 列出可撤销的 checkpoint
+byt undo --id <前缀>     # 撤销指定 checkpoint
+byt undo --yes --json    # 跳过确认并输出 JSON
+```
+
+chat 与 TUI 里也可以直接输入 `/undo`。
+备份保存在 `~/.byt-harness/checkpoints`（`BYT_CHECKPOINTS_DIR` 可覆盖），
+默认保留最近 100 个；超过 20 MiB 的文件不会被备份，撤销时会明确报告跳过。
+撤销只允许写回原工作区内的路径。
 
 ## 导出会话记录
 

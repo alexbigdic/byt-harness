@@ -40,6 +40,8 @@ export interface ToolContext {
   runSubagent?: (request: SubagentRequest) => Promise<SubagentResult>;
   /** Long-term memory store; the memory tools fall back to the default path. */
   memory?: MemoryStore;
+  /** Backup sink; modifying tools capture the original file before writing. */
+  checkpoint?: { capture(path: string): Promise<void> };
   /** Language servers by file extension, e.g. { cpp: { command: "clangd", args: [] } }. */
   lspServers?: Record<string, LspServerCommand>;
   /** Directory containing full tool outputs that were too large for context. */

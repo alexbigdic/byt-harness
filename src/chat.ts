@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import type { Harness } from "./harness.js";
 import type { ChatMessage, ImageInput } from "./providers/types.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
+import { CheckpointStore } from "./checkpoints.js";
 import { shortId, type SessionStore } from "./session/store.js";
 
 export interface ChatApprovalState {
@@ -25,6 +26,7 @@ const HELP = `commands:
   /session    show the current session
   /sessions   list recent sessions
   /resume <id> resume a session by id or short prefix
+  /undo       revert the last file-changing tool call
   /rename <title> rename the current session
   /delete     delete the current session (asks for confirmation)
   /exit       leave chat (also /quit)`;
@@ -136,6 +138,18 @@ export async function chatMain(options: ChatOptions): Promise<number> {
       sessionId = undefined;
       history = [];
       process.stderr.write("starting a new in-memory conversation\n\n");
+      continue;
+    }
+    if (input === "/undo") {
+      try {
+        const result = await new CheckpointStore().undo();
+        process.stderr.write(
+          `undid ${result.id} (${result.label}): ${result.restored.length} restored, ` +
+            `${result.removed.length} removed${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}\n\n`,
+        );
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n`);
+      }
       continue;
     }
     if (input === "/new") {
