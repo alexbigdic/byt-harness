@@ -504,3 +504,6 @@ PLAN.md
   npm（`latest` 指向 0.70.1，`npx byt-harness --version` 输出 0.70.1）；`publish.yml`
   增加 `release: published` 触发、保留手动触发，并在构建前校验 release tag 与
   package.json 版本一致、该版本尚未发布。普通 tag push 仍不会触发发布。
+- [x] M13.101 审批超时可靠性 —— 2026-12-21：Node 22 CI 暴露 `ApprovalBroker` 的超时计时器
+  使用 `unref()`，事件循环无其他句柄时永不触发，测试被取消。现在超时计时器保持引用，
+  确保待审批请求一定会被拒绝；282 个测试通过。

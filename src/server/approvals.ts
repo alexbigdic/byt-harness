@@ -39,8 +39,9 @@ export class ApprovalBroker {
     if (!response || response.writableEnded) return Promise.resolve("deny");
     const id = randomUUID();
     return new Promise<Approval>((resolve) => {
+      // Deliberately not unref'd: a pending approval must be settled by the
+      // timeout even when nothing else keeps the event loop alive.
       const timer = setTimeout(() => this.settle(id, "deny"), this.timeoutMs);
-      timer.unref();
       this.pending.set(id, { response, resolve, timer });
       writeSseEvent(response, "approval", {
         id,
