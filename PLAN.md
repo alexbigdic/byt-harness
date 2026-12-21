@@ -513,3 +513,8 @@ PLAN.md
   删除新建文件，拒绝写回原工作区之外，单文件上限 20 MiB，默认保留 100 个。
   真实模型端到端验证：agent 改写 notes.txt → `byt undo` 恢复原文。新增 6 个测试
   （共 288 个）。
+- [x] M13.103 会话全文搜索 —— 2026-12-21：`SessionStore.searchSessions()` 用与记忆相同的
+  分词（CJK 二元组、词干化、停用词）对 user/assistant 文本做 BM25，返回分数、最佳匹配行片段
+  和消息下标；跳过超过 5 MiB 的 transcript，默认只扫描最近 300 个会话。新增
+  `byt sessions search <query> [-C dir] [--limit n] [--json]`。新增 3 个测试（共 291 个），
+  并在真实会话目录上验证了中英文查询。

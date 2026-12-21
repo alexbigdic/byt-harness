@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { tokenize } from "../memory/tokens.js";
 import type { ChatMessage } from "../providers/types.js";
 
 export interface SessionMeta {
@@ -24,6 +25,19 @@ export interface CreateSessionInput {
   model: string;
   title: string;
 }
+
+export interface SessionSearchHit {
+  meta: SessionMeta;
+  score: number;
+  /** Best matching line, clipped around the match. */
+  snippet: string;
+  /** 0-based index of the matching message in the transcript. */
+  messageIndex: number;
+}
+
+const SEARCH_K1 = 1.2;
+const SEARCH_B = 0.75;
+const MAX_SEARCH_BYTES = 5 * 1024 * 1024;
 
 export class SessionNotFoundError extends Error {
   constructor(id: string) {
@@ -198,6 +212,81 @@ export class SessionStore {
     return metas;
   }
 
+  /**
+   * Rank stored sessions by relevance to a query (BM25 over user and
+   * assistant text) and return the best matching line per session.
+   */
+  async searchSessions(
+    query: string,
+    options: { limit?: number; workspace?: string; maxSessions?: number } = {},
+  ): Promise<SessionSearchHit[]> {
+    const terms = [...new Set(tokenize(query))];
+    if (terms.length === 0) return [];
+    const metas = (await this.list())
+      .filter((meta) => options.workspace === undefined || meta.workspace === options.workspace)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, options.maxSessions ?? 300);
+
+    const documents: Array<{
+      meta: SessionMeta;
+      counts: Map<string, number>;
+      length: number;
+      texts: Array<{ index: number; text: string }>;
+    }> = [];
+    for (const meta of metas) {
+      const transcript = join(this.dir(meta.id), "transcript.jsonl");
+      const fileInfo = await stat(transcript).catch(() => null);
+      if (fileInfo === null || fileInfo.size > MAX_SEARCH_BYTES) continue;
+      let loaded: LoadedSession;
+      try {
+        loaded = await this.load(meta.id);
+      } catch {
+        continue;
+      }
+      const texts: Array<{ index: number; text: string }> = [];
+      loaded.messages.forEach((message, index) => {
+        if (message.role !== "user" && message.role !== "assistant") return;
+        if (typeof message.content === "string" && message.content.trim() !== "") {
+          texts.push({ index, text: message.content });
+        }
+      });
+      if (texts.length === 0) continue;
+      const counts = new Map<string, number>();
+      for (const { text } of texts) {
+        for (const token of tokenize(text)) counts.set(token, (counts.get(token) ?? 0) + 1);
+      }
+      let length = 0;
+      for (const count of counts.values()) length += count;
+      documents.push({ meta, counts, length, texts });
+    }
+    if (documents.length === 0) return [];
+
+    const averageLength =
+      documents.reduce((sum, doc) => sum + doc.length, 0) / Math.max(1, documents.length);
+    const hits: SessionSearchHit[] = [];
+    for (const doc of documents) {
+      let score = 0;
+      for (const term of terms) {
+        const tf = doc.counts.get(term) ?? 0;
+        if (tf === 0) continue;
+        const df = documents.filter((other) => other.counts.has(term)).length;
+        const idf = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5));
+        const norm = 1 - SEARCH_B + (SEARCH_B * doc.length) / Math.max(1, averageLength);
+        score += idf * ((tf * (SEARCH_K1 + 1)) / (tf + SEARCH_K1 * norm));
+      }
+      if (score === 0) continue;
+      const best = bestSnippet(doc.texts, terms);
+      hits.push({
+        meta: doc.meta,
+        score: Math.round(score * 1000) / 1000,
+        snippet: best.snippet,
+        messageIndex: best.index,
+      });
+    }
+    hits.sort((a, b) => b.score - a.score || b.meta.updatedAt.localeCompare(a.meta.updatedAt));
+    return hits.slice(0, Math.max(1, Math.min(50, options.limit ?? 10)));
+  }
+
   async touch(id: string): Promise<void> {
     const meta = await this.loadMeta(id);
     meta.updatedAt = new Date().toISOString();
@@ -233,6 +322,39 @@ export class SessionStore {
     await writeFile(temp, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
     await rename(temp, path);
   }
+}
+
+function bestSnippet(
+  texts: Array<{ index: number; text: string }>,
+  terms: string[],
+): { index: number; snippet: string } {
+  let best = { index: texts[0]!.index, snippet: texts[0]!.text.slice(0, 160), score: 0 };
+  for (const { index, text } of texts) {
+    const lines = text.split("\n");
+    for (const line of lines) {
+      const lower = line.toLowerCase();
+      let score = 0;
+      for (const term of terms) if (lower.includes(term)) score += 1;
+      if (score > best.score) {
+        best = { index, snippet: clipAround(line, terms), score };
+      }
+    }
+  }
+  return { index: best.index, snippet: best.snippet };
+}
+
+function clipAround(line: string, terms: string[]): string {
+  const clean = line.replace(/\s+/g, " ").trim();
+  if (clean.length <= 160) return clean;
+  const lower = clean.toLowerCase();
+  let at = -1;
+  for (const term of terms) {
+    const index = lower.indexOf(term);
+    if (index !== -1 && (at === -1 || index < at)) at = index;
+  }
+  const start = Math.max(0, (at === -1 ? 0 : at) - 50);
+  const piece = clean.slice(start, start + 160);
+  return `${start > 0 ? "…" : ""}${piece}${start + 160 < clean.length ? "…" : ""}`;
 }
 
 /** Short, human-friendly session ID: everything after the date prefix. */

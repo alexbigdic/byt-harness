@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；288 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；291 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 288 个测试
+pnpm test        # 291 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -235,6 +235,8 @@ chat 与 TUI 里也可以直接输入 `/undo`。
 
 ```bash
 byt sessions                              # 列出最近会话（含 id），便于 resume/export
+byt sessions search "rollback deployment"  # 全文搜索历史会话（BM25，显示最佳匹配行）
+byt sessions search npm --workspace . --limit 5 --json
 byt sessions rename <id> "new title"       # 重命名（支持短 ID 前缀）
 byt sessions delete <id>                  # 删除会话
 byt sessions --workspace . --limit 10 --json

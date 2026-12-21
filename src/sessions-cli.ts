@@ -6,6 +6,7 @@ const SESSIONS_HELP = `byt sessions — list and manage sessions
 
 Usage:
   byt sessions [options]
+  byt sessions search <query...>
   byt sessions rename <id-or-prefix> <title>
   byt sessions delete <id-or-prefix>
 
@@ -63,6 +64,9 @@ function title(text: string): string {
 
 export async function sessionsMain(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
+  if (subcommand === "search") {
+    return searchMain(rest);
+  }
   if (subcommand === "rename" || subcommand === "delete" || subcommand === "rm") {
     const store = new SessionStore();
     const selector = rest[0];
@@ -127,6 +131,73 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   process.stdout.write(`Sessions (${sessions.length}):\n`);
   for (const s of sessions.slice(0, parsed.limit)) {
     process.stdout.write(`${shortId(s.id)}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
+  }
+  return 0;
+}
+
+async function searchMain(argv: string[]): Promise<number> {
+  const words: string[] = [];
+  let workspace: string | undefined;
+  let limit = 10;
+  let json = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "-h" || arg === "--help") {
+      process.stdout.write(
+        "Usage: byt sessions search <query...> [-C <dir>] [--limit <n>] [--json]\n",
+      );
+      return 0;
+    }
+    if (arg === "--json") { json = true; continue; }
+    if (arg === "--limit") {
+      const value = argv[++i];
+      if (!value || !/^\d+$/.test(value) || Number(value) < 1) {
+        process.stderr.write("byt sessions search: --limit must be a positive integer\n");
+        return 2;
+      }
+      limit = Number(value);
+      continue;
+    }
+    if (arg === "-C" || arg === "--workspace") {
+      const value = argv[++i];
+      if (!value) {
+        process.stderr.write("byt sessions search: -C requires a directory\n");
+        return 2;
+      }
+      workspace = resolve(value);
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      process.stderr.write(`byt sessions search: unknown option: ${arg}\n`);
+      return 2;
+    }
+    words.push(arg);
+  }
+  const query = words.join(" ").trim();
+  if (!query) {
+    process.stderr.write("byt sessions search: a query is required\n");
+    return 2;
+  }
+  let scope: string | undefined;
+  if (workspace !== undefined) {
+    scope = await realpath(workspace).catch(() => resolve(workspace));
+  }
+  const store = new SessionStore();
+  const hits = await store.searchSessions(query, { limit, ...(scope ? { workspace: scope } : {}) });
+  if (json) {
+    process.stdout.write(`${JSON.stringify(hits, null, 2)}\n`);
+    return hits.length > 0 ? 0 : 1;
+  }
+  if (hits.length === 0) {
+    process.stdout.write(`No sessions matched "${query}".\n`);
+    return 1;
+  }
+  process.stdout.write(`Sessions matching "${query}" (${hits.length}):\n`);
+  for (const hit of hits) {
+    process.stdout.write(
+      `\n${shortId(hit.meta.id)}  ${title(hit.meta.title)}  · ${hit.meta.model} · ${age(hit.meta.updatedAt)} · score ${hit.score}\n` +
+        `  ${hit.snippet}\n`,
+    );
   }
   return 0;
 }
