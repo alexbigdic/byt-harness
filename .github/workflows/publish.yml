@@ -19,8 +19,8 @@ jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
-    # If you configure an environment on npmjs.com, uncomment and match it:
-    # environment: npm
+    # Must match the environment configured on the npm Trusted Publisher page.
+    environment: npm
     steps:
       - uses: actions/checkout@v4
 
