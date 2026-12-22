@@ -54,6 +54,13 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .approval .row{gap:6px}
 .approval button.danger{border-color:#e5484d;color:#ff8b8f}
 .menu{display:none}
+.side-title{flex:0 0 auto;margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#skills{flex:0 1 auto;max-height:38%;min-height:0;overflow:auto}
+#skills li{display:flex;align-items:center;gap:4px;cursor:default}
+#skills li .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#skills li.draft .label{color:var(--text)}
+#skills li.active .label{color:var(--muted);cursor:default}
+#skills pre.draft{flex:1 0 100%;margin:4px 0 0;padding:6px;background:#0d1015;border:1px solid var(--line);border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:160px;overflow:auto}
 @media(max-width:700px){
   main{grid-template-columns:1fr}
   aside{position:fixed;top:0;bottom:0;left:0;width:78%;max-width:320px;background:var(--bg);z-index:6;transform:translateX(-101%);transition:transform .15s ease;box-shadow:none}
@@ -68,7 +75,9 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 <body>
 <header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v${VERSION}</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
-<aside><button id="new">New session</button><ul id="sessions"></ul></aside>
+<aside><button id="new">New session</button><ul id="sessions"></ul>
+<div class="side-title" id="skills-title">Skills</div>
+<ul id="skills"></ul></aside>
 <section class="chat">
 <pre id="output"></pre>
 <div class="composer" id="composer">
@@ -244,6 +253,43 @@ function rememberSession(id) {
 async function health() {
   const r = await apiFetch('/api/health'); const h = await r.json();
   $('model').textContent = h.model; $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
+}
+async function skills() {
+  const r = await apiFetch('/api/skills'); if (!r.ok) return;
+  const data = await r.json();
+  const list = $('skills'); list.textContent = '';
+  $('skills-title').textContent = 'Skills (' + (data.skills.length + data.drafts.length) + ')';
+  for (const draft of data.drafts) {
+    const li = document.createElement('li'); li.className = 'draft';
+    const label = document.createElement('span'); label.className = 'label';
+    label.textContent = draft.name + ' · ' + draft.confidence; label.title = draft.description;
+    label.onclick = () => { void toggleDraft(li, draft.name); };
+    const approve = document.createElement('button'); approve.className = 'mini'; approve.textContent = '✓'; approve.title = 'Approve';
+    approve.onclick = () => { void skillAction(draft.name, 'approve'); };
+    const reject = document.createElement('button'); reject.className = 'mini danger'; reject.textContent = '×'; reject.title = 'Reject';
+    reject.onclick = () => { void skillAction(draft.name, 'reject'); };
+    li.append(label, approve, reject); list.appendChild(li);
+  }
+  for (const skill of data.skills) {
+    const li = document.createElement('li'); li.className = 'active';
+    const label = document.createElement('span'); label.className = 'label';
+    label.textContent = skill.name; label.title = skill.description + ' (' + skill.source + ')';
+    li.append(label); list.appendChild(li);
+  }
+}
+async function toggleDraft(li, name) {
+  const existing = li.querySelector('pre.draft');
+  if (existing) { existing.remove(); return; }
+  const r = await apiFetch('/api/skills/' + encodeURIComponent(name));
+  if (!r.ok) { setStatus('cannot load draft'); return; }
+  const data = await r.json();
+  const pre = document.createElement('pre'); pre.className = 'draft'; pre.textContent = data.content;
+  li.appendChild(pre);
+}
+async function skillAction(name, action) {
+  const r = await apiFetch('/api/skills/' + encodeURIComponent(name) + '/' + action, {method:'POST'});
+  setStatus(r.ok ? action + 'd ' + name : action + ' failed: HTTP ' + r.status);
+  await skills();
 }
 async function sessions() {
   const r = await apiFetch('/api/sessions'); const data = await r.json();
@@ -440,6 +486,7 @@ $('prompt').addEventListener('keydown', (e) => {
 });
 async function boot() {
   await health();
+  await skills();
   const list = await sessions();
   const target = session || list[0]?.id;
   if (target) await openSession(target);

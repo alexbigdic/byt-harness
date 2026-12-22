@@ -17,6 +17,7 @@ export interface FileConfig {
   contextWindow?: number;
   skillAutoApproveThreshold?: number;
   pricing?: PricingTable;
+  skillAutoLearn?: boolean;
 }
 
 export interface ConfigOverrides {
@@ -31,6 +32,7 @@ export interface ConfigOverrides {
   contextWindow?: number;
   skillAutoApproveThreshold?: number;
   pricing?: PricingTable;
+  skillAutoLearn?: boolean;
 }
 
 export interface Config {
@@ -45,6 +47,7 @@ export interface Config {
   contextWindow: number;
   skillAutoApproveThreshold?: number;
   pricing?: PricingTable;
+  skillAutoLearn?: boolean;
 }
 
 export class ConfigError extends Error {
@@ -87,6 +90,7 @@ export function loadFileConfig(path: string): FileConfig {
   const obj = parsed as Record<string, unknown>;
   const contextWindow = optionalNumber(obj, "contextWindow", path);
   const skillAutoApproveThreshold = optionalNumber(obj, "skillAutoApproveThreshold", path);
+  const skillAutoLearn = optionalBoolean(obj, "skillAutoLearn", path);
   let pricing: PricingTable | undefined;
   try {
     pricing = parsePricing(obj.pricing);
@@ -104,6 +108,7 @@ export function loadFileConfig(path: string): FileConfig {
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(skillAutoApproveThreshold === undefined ? {} : { skillAutoApproveThreshold }),
     ...(pricing === undefined ? {} : { pricing }),
+    ...(skillAutoLearn === undefined ? {} : { skillAutoLearn }),
   };
 }
 
@@ -150,6 +155,10 @@ export function resolveConfig(input: {
     overrides.skillAutoApproveThreshold ??
     parseOptionalNumber(env.BYT_SKILL_AUTO_APPROVE, "BYT_SKILL_AUTO_APPROVE") ??
     file.skillAutoApproveThreshold;
+  const skillAutoLearn =
+    overrides.skillAutoLearn ??
+    parseOptionalBoolean(env.BYT_SKILL_AUTO_LEARN) ??
+    file.skillAutoLearn;
   let pricing: PricingTable | undefined;
   try {
     const envPricing = env.BYT_PRICING?.trim();
@@ -185,6 +194,8 @@ export function resolveConfig(input: {
     maxTotalTokens,
     temperature,
     contextWindow,
+    ...(skillAutoApproveThreshold === undefined ? {} : { skillAutoApproveThreshold }),
+    ...(skillAutoLearn === undefined ? {} : { skillAutoLearn }),
     ...(pricing === undefined ? {} : { pricing }),
   };
 }
@@ -226,6 +237,14 @@ function pick(...values: Array<string | undefined>): string | undefined {
   return undefined;
 }
 
+function parseOptionalBoolean(value: string | undefined): boolean | undefined {
+  if (value === undefined || value.trim() === "") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  throw new ConfigError(`expected a boolean, got "${value}"`);
+}
+
 function parseOptionalNumber(value: string | undefined, name: string): number | undefined {
   if (value === undefined || value.trim() === "") return undefined;
   const parsed = Number(value);
@@ -237,6 +256,17 @@ function optionalString(obj: Record<string, unknown>, key: string, path: string)
   const value = obj[key];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw new ConfigError(`${path}: "${key}" must be a string`);
+  return value;
+}
+
+function optionalBoolean(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+): boolean | undefined {
+  const value = obj[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new ConfigError(`${path}: "${key}" must be a boolean`);
   return value;
 }
 

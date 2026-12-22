@@ -546,3 +546,11 @@ PLAN.md
   按 1M tokens 计算、格式化）；配置项 `pricing` 与 `BYT_PRICING`；`--json` 输出 `cost`，
   chat/TUI 在用量旁显示。用真实请求验证：8,703 in / 3 out × ($0.5, $1.5)/1M = $0.004356。
   新增 4 个测试（共 315 个）。
+- [x] M13.111 技能管理与自动学习 —— 2026-12-22：Web 增加 `/api/skills`（列表/详情/
+  批准/拒绝）与 Skills 面板（草稿可展开、✓/× 操作），TUI 增加 `/skills
+  [approve|reject|show] <name>`。每次成功运行后自动分析工作区会话：重复工作流按置信度，
+  达到阈值即生成草稿并自动批准；已处理过的工具序列记录在 `.byt/skills/.learned.json`，
+  避免重复调用模型；`--no-auto-learn` / `BYT_SKILL_AUTO_LEARN=false` 可关闭。
+  修复了 `resolveConfig()` 漏返回 `skillAutoApproveThreshold`/`skillAutoLearn` 的真实 bug。
+  用 pty 验证 TUI 列表与批准、CDP 验证 Web 面板批准、真实模型验证自动学习
+  （learned 1 skill: edit-verify-source-fix）。新增 6 个测试（共 321 个）。

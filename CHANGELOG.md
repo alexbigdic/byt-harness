@@ -4,6 +4,15 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-22
+
+### Added
+- Skills management in the TUI (`/skills`) and the web UI (Skills panel with draft
+  preview, approve and reject), backed by `/api/skills` endpoints.
+- Automatic post-run skill learning: repeated successful workflows are scored for
+  confidence and drafted/approved once they pass the configurable threshold
+  (`--no-auto-learn` or `BYT_SKILL_AUTO_LEARN=false` disables it).
+
 ## [0.80.0] - 2026-12-22
 
 ### Added

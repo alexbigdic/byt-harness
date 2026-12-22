@@ -4,6 +4,8 @@ import type { Harness } from "../harness.js";
 import type { ImageInput } from "../providers/types.js";
 import { ApprovalBroker, writeSseEvent } from "./approvals.js";
 import { renderSessionMarkdown } from "../export.js";
+import { approveDraft, listDrafts, readDraft, rejectDraft } from "../skills-drafts.js";
+import { discoverSkills } from "../skills.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
 import { WEB_UI } from "./web.js";
 
@@ -125,6 +127,47 @@ async function handleRequest(
     } catch (error) {
       if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
       else throw error;
+    }
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/skills") {
+    const workspace = options.harness.workspace.root;
+    const discovered = await discoverSkills({ workspace });
+    const drafts = await listDrafts(workspace);
+    sendJson(response, 200, {
+      skills: discovered.skills.map(({ name, description, source, dir }) => ({
+        name,
+        description,
+        source,
+        dir,
+      })),
+      drafts: drafts.drafts,
+      warnings: [...discovered.warnings, ...drafts.warnings],
+    });
+    return;
+  }
+  if (method === "GET" && /^\/api\/skills\/[^/]+$/.test(url.pathname)) {
+    const name = decodeURIComponent(url.pathname.slice("/api/skills/".length));
+    try {
+      const { draft, raw } = await readDraft(options.harness.workspace.root, name);
+      sendJson(response, 200, { draft, content: raw });
+    } catch (error) {
+      sendJson(response, 404, { error: messageOf(error) });
+    }
+    return;
+  }
+  if (method === "POST" && /^\/api\/skills\/[^/]+\/(approve|reject)$/.test(url.pathname)) {
+    const [, , , rawName, action] = url.pathname.split("/");
+    const name = decodeURIComponent(rawName ?? "");
+    try {
+      if (action === "approve") {
+        sendJson(response, 200, await approveDraft(options.harness.workspace.root, name));
+      } else {
+        await rejectDraft(options.harness.workspace.root, name);
+        sendJson(response, 200, { ok: true, rejected: name });
+      }
+    } catch (error) {
+      sendJson(response, 404, { error: messageOf(error) });
     }
     return;
   }

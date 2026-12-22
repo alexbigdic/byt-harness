@@ -289,6 +289,12 @@ export async function chatMain(options: ChatOptions): Promise<number> {
     }
     running = false;
     currentController = undefined;
+    if (!controller.signal.aborted) {
+      const learned = await harness.autoLearnSkills().catch(() => undefined);
+      for (const item of learned?.generated ?? []) {
+        process.stderr.write(`learned skill ${item.name} (confidence ${item.confidence})\n`);
+      }
+    }
     if (!sessionId && messages) history = messages;
     if (wroteText && !endsWithNewline) process.stdout.write("\n");
     process.stdout.write("\n");

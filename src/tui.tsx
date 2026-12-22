@@ -5,6 +5,8 @@ import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { CheckpointStore } from "./checkpoints.js";
+import { discoverSkills } from "./skills.js";
+import { approveDraft, listDrafts, readDraft, rejectDraft } from "./skills-drafts.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { expandMentions } from "./mentions.js";
 import { costOf, formatCost, type PricingTable } from "./pricing.js";
@@ -219,6 +221,13 @@ function TuiApp({
       if (text.trim() !== "") addEntry("assistant", text.trim());
       if (!failed && text.trim() === "") setStatus("ready");
       setStreaming("");
+      if (!controller.signal.aborted) {
+        void harness.autoLearnSkills().then((learned) => {
+          for (const item of learned?.generated ?? []) {
+            addEntry("info", `learned skill ${item.name} (confidence ${item.confidence})`);
+          }
+        }).catch(() => undefined);
+      }
       busyRef.current = false;
       setBusy(false);
       abortRef.current = null;
@@ -278,11 +287,53 @@ function TuiApp({
       case "/help":
         addEntry(
           "info",
-          "/help · /clear · /new · /resume · /session · /sessions · /exit\n" +
+          "/help · /clear · /new · /resume · /rename · /fork · /delete · /undo · /model · /skills · /session · /sessions · /exit\n" +
             "Enter send · Ctrl+J newline · paste keeps newlines\n" +
             "↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
         );
         return;
+      case "/skills": {
+        const rest = command.slice(name.length).trim();
+        const [action, target] = rest.split(/\s+/, 2);
+        const root = harness.workspace.root;
+        try {
+          if (!action) {
+            const active = await discoverSkills({ workspace: root });
+            const drafts = await listDrafts(root);
+            const lines = [
+              `active (${active.skills.length}): ${active.skills.map((skill) => skill.name).join(", ") || "none"}`,
+              `drafts (${drafts.drafts.length}):`,
+              ...drafts.drafts.map((draft) => `  ${draft.name} · confidence ${draft.confidence}`),
+              "Use /skills approve|reject|show <name>.",
+            ];
+            addEntry("info", lines.join("\n"));
+          } else if (action === "approve" || action === "reject") {
+            if (!target) {
+              addEntry("info", `usage: /skills ${action} <name>`);
+              return;
+            }
+            if (action === "approve") {
+              const skill = await approveDraft(root, target);
+              addEntry("info", `approved ${skill.name} → ${skill.dir}`);
+            } else {
+              await rejectDraft(root, target);
+              addEntry("info", `rejected ${target}`);
+            }
+          } else if (action === "show") {
+            if (!target) {
+              addEntry("info", "usage: /skills show <name>");
+              return;
+            }
+            const { raw } = await readDraft(root, target);
+            addEntry("info", raw);
+          } else {
+            addEntry("info", "usage: /skills [approve|reject|show] <name>");
+          }
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
       case "/model": {
         const next = command.slice("/model".length).trim();
         if (!next) {

@@ -46,6 +46,7 @@ import { acpMain } from "./acp/cli.js";
 import { undoMain } from "./undo-cli.js";
 import { commandsMain } from "./commands-cli.js";
 import { discoverCommands, expandCommand, matchCommand } from "./commands.js";
+import { autoLearnSkills } from "./skills-autolearn.js";
 import { expandMentions } from "./mentions.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { parseLspServers } from "./lsp/servers.js";
@@ -124,6 +125,10 @@ async function main(argv: string[]): Promise<number> {
     throw error;
   }
 
+  const autoLearn = {
+    enabled: config.skillAutoLearn !== false && !parsed.noAutoLearn,
+    threshold: config.skillAutoApproveThreshold ?? 0.7,
+  };
   let customCommands;
   try {
     const discoveredCommands = await discoverCommands({ workspace: workspace.root });
@@ -298,6 +303,7 @@ async function main(argv: string[]): Promise<number> {
       systemPrompt,
       sessionStore: sessionStore ?? null,
       lspServers,
+      skillAutoLearn: autoLearn,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       maxTurns: parsed.maxTurns,
       maxTokens: config.maxTokens,
@@ -530,6 +536,23 @@ async function main(argv: string[]): Promise<number> {
       );
     } else if (wroteText && !endsWithNewline) {
       process.stdout.write("\n");
+    }
+  }
+  if (code === 0 && autoLearn.enabled && !chatMode && !tuiMode) {
+    try {
+      const outcome = await autoLearnSkills({
+        workspace: workspace.root,
+        provider,
+        model: config.model,
+        threshold: autoLearn.threshold,
+      });
+      if (outcome.generated.length > 0 && !jsonMode) {
+        process.stderr.write(
+          `learned ${outcome.generated.length} skill(s): ${outcome.generated.map((item) => item.name).join(", ")}\n`,
+        );
+      }
+    } catch (error) {
+      if (!jsonMode) process.stderr.write(`byt: skill learning skipped: ${messageOf(error)}\n`);
     }
   }
   return code;

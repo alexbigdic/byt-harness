@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；315 个测试全绿**
+当前进度：**39 个评测任务；321 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -41,7 +41,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 315 个测试
+pnpm test        # 321 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -450,6 +450,12 @@ byt skills diff <name>
 byt skills approve <name>
 byt skills reject <name>
 ```
+
+技能可以在 TUI 里用 `/skills [approve|reject|show] <name>` 管理，也可以在 Web UI 左侧的
+Skills 面板里查看草稿、展开内容、批准或删除。每次成功运行后还会自动学习：重复出现的工作流
+会得到置信度，达到阈值的草稿会自动批准；阈值用 `skillAutoApproveThreshold`（默认 0.7）、
+`BYT_SKILL_AUTO_APPROVE` 或 `byt learn --auto-approve` 设置，`--no-auto-learn` /
+`BYT_SKILL_AUTO_LEARN=false` 可关闭自动学习。
 
 `learn` 只分析当前工作区的成功会话：要求正常结束、至少两次工具调用、没有明显的工具错误，并且同一归一化工具序列至少出现两次。每个候选都有 0-1 的**置信度**：
 

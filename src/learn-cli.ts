@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   ConfigError,
@@ -8,7 +7,8 @@ import {
   type ConfigOverrides,
 } from "./config.js";
 import { createProvider } from "./providers/index.js";
-import { SessionStore, type LoadedSession } from "./session/store.js";
+import { SessionStore } from "./session/store.js";
+import { loadWorkspaceSessions } from "./skills-sessions.js";
 import { analyzeSessions } from "./skills-learning.js";
 import { generateSkillDraft } from "./skills-draft-generator.js";
 import { approveDraft, writeGeneratedDraft } from "./skills-drafts.js";
@@ -108,25 +108,6 @@ export function parseLearnArgs(argv: string[]): LearnArgs | { help: true } | { e
   return args;
 }
 
-async function loadWorkspaceSessions(
-  workspace: string,
-  store: SessionStore,
-): Promise<{ sessions: LoadedSession[]; warnings: string[] }> {
-  const warnings: string[] = [];
-  const metas = await store.list();
-  const target = await realpath(workspace).catch(() => resolve(workspace));
-  const sessions: LoadedSession[] = [];
-  for (const meta of metas) {
-    const sessionWorkspace = await realpath(meta.workspace).catch(() => resolve(meta.workspace));
-    if (sessionWorkspace !== target) continue;
-    try {
-      sessions.push(await store.load(meta.id));
-    } catch (error) {
-      warnings.push(`${meta.id}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  return { sessions, warnings };
-}
 
 function candidateLine(candidate: {
   key: string;

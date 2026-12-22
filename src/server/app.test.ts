@@ -552,3 +552,61 @@ test("HTTP sessions can be forked", async () => {
     await sessions.cleanup();
   }
 });
+
+test("HTTP skills endpoints list, read, approve and reject drafts", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const drafts = join(workspace.root, ".byt", "skills", ".drafts", "demo-skill");
+    await mkdir(drafts, { recursive: true });
+    await writeFile(
+      join(drafts, "SKILL.md"),
+      "---\nname: demo-skill\ndescription: A demo\ntstatus: draft\nstatus: draft\nconfidence: 0.8\n---\n## Steps\n1. Demo.\n",
+    );
+    const harness = new Harness({
+      provider: new ScriptedProvider([]),
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+    });
+    const server = createBytServer({ harness, sessionStore: null });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const listed = (await (await fetch(`${base}/api/skills`)).json()) as {
+      skills: Array<{ name: string }>;
+      drafts: Array<{ name: string; confidence: string }>;
+    };
+    assert.deepEqual(listed.skills, []);
+    assert.equal(listed.drafts.length, 1);
+    assert.equal(listed.drafts[0]!.name, "demo-skill");
+    assert.equal(listed.drafts[0]!.confidence, "0.8");
+
+    const detail = (await (await fetch(`${base}/api/skills/demo-skill`)).json()) as {
+      content: string;
+    };
+    assert.match(detail.content, /## Steps/);
+    assert.equal((await fetch(`${base}/api/skills/missing`)).status, 404);
+
+    const approved = await fetch(`${base}/api/skills/demo-skill/approve`, { method: "POST" });
+    assert.equal(approved.status, 200);
+    assert.equal(((await approved.json()) as { name: string }).name, "demo-skill");
+    const after = (await (await fetch(`${base}/api/skills`)).json()) as {
+      skills: Array<{ name: string }>;
+      drafts: unknown[];
+    };
+    assert.deepEqual(after.skills.map((skill) => skill.name), ["demo-skill"]);
+    assert.equal(after.drafts.length, 0);
+
+    const rejected = await fetch(`${base}/api/skills/demo-skill/reject`, { method: "POST" });
+    assert.equal(rejected.status, 404);
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+  }
+});

@@ -249,6 +249,10 @@ export async function serveMain(argv: string[]): Promise<number> {
     }),
     sessionStore,
     lspServers,
+    skillAutoLearn: {
+      enabled: config.skillAutoLearn !== false,
+      threshold: config.skillAutoApproveThreshold ?? 0.7,
+    },
     maxTurns,
     contextWindow: contextWindow ?? config.contextWindow,
     maxTokens: config.maxTokens,

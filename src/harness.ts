@@ -18,6 +18,7 @@ import type { Skill } from "./skills.js";
 import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
 import type { LspServerCommand } from "./lsp/servers.js";
+import { autoLearnSkills, type AutoLearnOutcome } from "./skills-autolearn.js";
 import type { CheckpointStore } from "./checkpoints.js";
 import type { MemoryStore } from "./memory/store.js";
 import { Workspace } from "./workspace.js";
@@ -48,6 +49,8 @@ export interface HarnessOptions {
   checkpoints?: CheckpointStore;
   /** Language servers by file extension for the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
+  /** Post-run skill learning. Enabled by default at threshold 0.7. */
+  skillAutoLearn?: { enabled?: boolean; threshold?: number };
   /** Optional directory for spilling oversized tool results. */
   artifactDir?: string;
 }
@@ -87,6 +90,7 @@ export class Harness {
   readonly systemPrompt: string;
   readonly sessionStore: SessionStore | null;
   readonly lspServers?: Record<string, LspServerCommand>;
+  private readonly autoLearn?: { threshold: number };
   readonly artifactDir?: string;
   readonly contextWindow: number;
   readonly maxTurns: number;
@@ -118,6 +122,11 @@ export class Harness {
         : new PermissionGate(options.permission ?? { mode: "read-only" });
     this.sessionStore = options.sessionStore ?? null;
     this.lspServers = options.lspServers;
+    const autoLearn = options.skillAutoLearn;
+    this.autoLearn =
+      autoLearn?.enabled === false
+        ? undefined
+        : { threshold: autoLearn?.threshold ?? 0.7 };
     this.artifactDir = options.artifactDir;
     this.contextWindow = options.contextWindow ?? 128_000;
     this.maxTurns = options.maxTurns ?? 50;
@@ -149,6 +158,18 @@ export class Harness {
 
   get permissionMode() {
     return this.gate.permissionMode;
+  }
+
+  /** Learn skills from repeated successful workflows, if enabled. */
+  async autoLearnSkills(): Promise<AutoLearnOutcome | undefined> {
+    if (!this.autoLearn) return undefined;
+    return autoLearnSkills({
+      workspace: this.workspace.root,
+      provider: this.provider,
+      model: this.currentModel,
+      threshold: this.autoLearn.threshold,
+      ...(this.sessionStore ? { sessionStore: this.sessionStore } : {}),
+    });
   }
 
   async createSession(title = "untitled"): Promise<string> {

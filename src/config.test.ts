@@ -102,3 +102,14 @@ test("parses pricing from the env and rejects invalid tables", () => {
     /pricing/,
   );
 });
+
+test("reads the skill automation settings", () => {
+  const config = resolveConfig({
+    env: { BYT_SKILL_AUTO_APPROVE: "0.6", BYT_SKILL_AUTO_LEARN: "false" },
+  });
+  assert.equal(config.skillAutoApproveThreshold, 0.6);
+  assert.equal(config.skillAutoLearn, false);
+  assert.equal(resolveConfig({ env: {} }).skillAutoApproveThreshold, undefined);
+  assert.equal(resolveConfig({ env: { BYT_SKILL_AUTO_LEARN: "yes" } }).skillAutoLearn, true);
+  assert.throws(() => resolveConfig({ env: { BYT_SKILL_AUTO_LEARN: "maybe" } }), /boolean/);
+});

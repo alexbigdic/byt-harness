@@ -131,8 +131,13 @@ live under `~/.byt-harness/checkpoints`.
 
 - **Skills**: `.byt/skills/<name>/SKILL.md` (workspace) or `~/.byt-harness/skills`.
   Only names and descriptions go into the system prompt; the model calls
-  `use_skill(name)` to load the body. `byt learn` drafts skills from repeated successful
-  workflows, and `byt skills approve` activates them (confidence-based auto-approval is configurable).
+  `use_skill(name)` to load the body.
+  Manage them with `byt skills list|drafts|diff|approve|reject`, from the TUI
+  (`/skills [approve|reject|show] <name>`) or from the web UI's Skills panel.
+  After each successful run the harness also learns automatically: repeated workflows get a
+  confidence score, and drafts at or above the threshold are approved. Configure it with
+  `skillAutoApproveThreshold` (default 0.7), `BYT_SKILL_AUTO_APPROVE`, or `--auto-approve` for
+  `byt learn`; disable post-run learning with `--no-auto-learn` or `BYT_SKILL_AUTO_LEARN=false`.
 - **Commands**: `.byt/commands/<name>.md` defines `/<name> args` prompts with
   `$ARGUMENTS` or `$1`…`$9`.
 
@@ -178,7 +183,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 315 tests
+pnpm test          # 321 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

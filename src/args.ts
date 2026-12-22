@@ -50,6 +50,7 @@ Options:
       --replay <file>      Replay a JSONL trace without calling a model
       --json               Machine-readable JSON result (implies print mode)
       --no-sandbox         Disable the OS command sandbox (dangerous)
+      --no-auto-learn      Disable post-run skill learning
   -p, --print              Print mode (no interactive chrome, no prompts)
       --tui                Full-screen terminal UI (TTY)
   -h, --help               Show this help
@@ -88,6 +89,7 @@ export interface RunArgs {
   mcp: string[];
   mcpConfig?: string;
   noSandbox: boolean;
+  noAutoLearn: boolean;
 }
 
 export type ParsedArgs =
@@ -120,6 +122,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const mcp: string[] = [];
   let mcpConfig: string | undefined;
   let noSandbox = false;
+  let noAutoLearn = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -318,6 +321,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--no-sandbox":
         noSandbox = true;
         break;
+      case "--no-auto-learn":
+        noAutoLearn = true;
+        break;
       case "--plugin": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -394,5 +400,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     mcp,
     mcpConfig,
     noSandbox,
+    noAutoLearn,
   };
 }
