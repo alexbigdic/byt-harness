@@ -293,6 +293,35 @@ export class SessionStore {
     await this.writeMeta(meta);
   }
 
+  /**
+   * Copy a session into a new one (optionally truncated to the first N
+   * messages), leaving the source untouched. Useful for exploring an
+   * alternative path without losing the original conversation.
+   */
+  async fork(
+    id: string,
+    options: { title?: string; atMessage?: number } = {},
+  ): Promise<SessionMeta> {
+    const source = await this.load(id);
+    if (
+      options.atMessage !== undefined &&
+      (!Number.isInteger(options.atMessage) || options.atMessage < 0)
+    ) {
+      throw new Error("atMessage must be a non-negative integer");
+    }
+    const messages =
+      options.atMessage === undefined
+        ? source.messages
+        : source.messages.slice(0, options.atMessage);
+    const meta = await this.create({
+      workspace: source.meta.workspace,
+      model: source.meta.model,
+      title: options.title?.trim() || `${source.meta.title} (fork)`,
+    });
+    for (const message of messages) await this.append(meta.id, message);
+    return (await this.loadMeta(meta.id)) as SessionMeta;
+  }
+
   async rename(id: string, title: string): Promise<SessionMeta> {
     const nextTitle = title.trim();
     if (!nextTitle) throw new Error("session title must not be empty");

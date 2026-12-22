@@ -518,3 +518,7 @@ PLAN.md
   和消息下标；跳过超过 5 MiB 的 transcript，默认只扫描最近 300 个会话。新增
   `byt sessions search <query> [-C dir] [--limit n] [--json]`。新增 3 个测试（共 291 个），
   并在真实会话目录上验证了中英文查询。
+- [x] M13.104 会话分支 —— 2026-12-21：`SessionStore.fork(id, {title?, atMessage?})` 复制
+  会话（可截断到前 N 条消息）为新会话，源会话不变；CLI `byt sessions fork <id>
+  [--title] [--at]`，chat 与 TUI 的 `/fork [title]`。新增 1 个测试（共 292 个），
+  并用 CLI 与 pty 实际验证分支创建。

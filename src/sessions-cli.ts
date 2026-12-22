@@ -7,6 +7,7 @@ const SESSIONS_HELP = `byt sessions — list and manage sessions
 Usage:
   byt sessions [options]
   byt sessions search <query...>
+  byt sessions fork <id-or-prefix> [--title <title>] [--at <message-count>]
   byt sessions rename <id-or-prefix> <title>
   byt sessions delete <id-or-prefix>
 
@@ -66,6 +67,9 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
   if (subcommand === "search") {
     return searchMain(rest);
+  }
+  if (subcommand === "fork") {
+    return forkMain(rest);
   }
   if (subcommand === "rename" || subcommand === "delete" || subcommand === "rm") {
     const store = new SessionStore();
@@ -200,4 +204,59 @@ async function searchMain(argv: string[]): Promise<number> {
     );
   }
   return 0;
+}
+
+async function forkMain(argv: string[]): Promise<number> {
+  const positionals: string[] = [];
+  let title: string | undefined;
+  let at: number | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "-h" || arg === "--help") {
+      process.stdout.write(
+        "Usage: byt sessions fork <id-or-prefix> [--title <title>] [--at <message-count>]\n",
+      );
+      return 0;
+    }
+    if (arg === "--title") {
+      title = argv[++i];
+      if (!title) {
+        process.stderr.write("byt sessions fork: --title requires a value\n");
+        return 2;
+      }
+      continue;
+    }
+    if (arg === "--at") {
+      const value = argv[++i];
+      if (!value || !/^\d+$/.test(value)) {
+        process.stderr.write("byt sessions fork: --at requires a non-negative integer\n");
+        return 2;
+      }
+      at = Number(value);
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      process.stderr.write(`byt sessions fork: unknown option: ${arg}\n`);
+      return 2;
+    }
+    positionals.push(arg);
+  }
+  if (positionals.length !== 1) {
+    process.stderr.write("byt sessions fork: provide exactly one session id\n");
+    return 2;
+  }
+  const store = new SessionStore();
+  try {
+    const source = await store.resolve(positionals[0]!);
+    const forked = await store.fork(source.id, { title, atMessage: at });
+    process.stdout.write(
+      `Forked ${shortId(source.id)} -> ${shortId(forked.id)} (${forked.title})\n`,
+    );
+    return 0;
+  } catch (error) {
+    process.stderr.write(
+      `byt sessions fork: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return 1;
+  }
 }

@@ -28,6 +28,7 @@ const HELP = `commands:
   /resume <id> resume a session by id or short prefix
   /undo       revert the last file-changing tool call
   /rename <title> rename the current session
+  /fork [title]  branch the current session into a new one
   /delete     delete the current session (asks for confirmation)
   /exit       leave chat (also /quit)`;
 
@@ -95,6 +96,23 @@ export async function chatMain(options: ChatOptions): Promise<number> {
         process.stderr.write(
           `${error instanceof Error ? error.message : String(error)}\n\n`,
         );
+      }
+      continue;
+    }
+    if (input === "/fork" || input.startsWith("/fork ")) {
+      if (!options.sessionStore || !sessionId) {
+        process.stderr.write("no persistent session to fork\n\n");
+        continue;
+      }
+      const forkTitle = input.slice("/fork".length).trim() || undefined;
+      try {
+        const forked = await options.sessionStore.fork(sessionId, { title: forkTitle });
+        const loaded = await options.sessionStore.load(forked.id);
+        sessionId = forked.id;
+        history = loaded.messages;
+        process.stderr.write(`forked to ${shortId(forked.id)} · ${forked.title}\n\n`);
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n`);
       }
       continue;
     }

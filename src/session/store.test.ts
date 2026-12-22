@@ -123,3 +123,31 @@ test("renames and removes sessions", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("forks a session, optionally truncated, without touching the source", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const source = await store.create({ workspace: "/w", model: "m", title: "original" });
+    await store.append(source.id, { role: "user", content: "one" });
+    await store.append(source.id, { role: "assistant", content: "two" });
+    await store.append(source.id, { role: "user", content: "three" });
+
+    const full = await store.fork(source.id);
+    assert.equal(full.title, "original (fork)");
+    assert.equal((await store.load(full.id)).messages.length, 3);
+
+    const cut = await store.fork(source.id, { title: "short branch", atMessage: 1 });
+    assert.equal(cut.title, "short branch");
+    assert.deepEqual((await store.load(cut.id)).messages.map((m) => m.content), ["one"]);
+
+    assert.equal((await store.load(source.id)).messages.length, 3);
+    await store.append(full.id, { role: "assistant", content: "branch only" });
+    assert.equal((await store.load(source.id)).messages.length, 3);
+
+    await assert.rejects(() => store.fork(source.id, { atMessage: -1 }), /non-negative/);
+    await assert.rejects(() => store.fork(source.id, { atMessage: 1.5 }), /non-negative/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -308,6 +308,24 @@ function TuiApp({
         ]);
         return;
       }
+      case "/fork": {
+        if (!harness.sessionStore || !sessionRef.current) {
+          addEntry("info", "no persistent session to fork");
+          return;
+        }
+        const forkTitle = command.slice("/fork".length).trim() || undefined;
+        try {
+          const forked = await harness.sessionStore.fork(sessionRef.current, { title: forkTitle });
+          const loaded = await harness.sessionStore.load(forked.id);
+          sessionRef.current = forked.id;
+          setSessionId(forked.id);
+          messagesRef.current = loaded.messages;
+          addEntry("info", `forked to ${forked.id.slice(0, 8)} · ${forked.title}`);
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
       case "/rename": {
         const nextTitle = command.slice("/rename".length).trim();
         if (!harness.sessionStore || !sessionRef.current) {
