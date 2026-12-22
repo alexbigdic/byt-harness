@@ -13,6 +13,8 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   assert.match(WEB_UI, /e\.key !== 'Enter'/);
   assert.match(WEB_UI, /class="composer"/);
   assert.match(WEB_UI, /async function boot/);
+  assert.match(WEB_UI, /async function forkSession/);
+  assert.match(WEB_UI, /\/fork'/);
   assert.match(WEB_UI, /id="export"/);
   assert.match(WEB_UI, /\/export/);
   assert.match(WEB_UI, /line\(\(out\.textContent \? /);

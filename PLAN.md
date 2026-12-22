@@ -534,3 +534,6 @@ PLAN.md
 - [x] M13.107 会话内切换模型 —— 2026-12-22：`Harness.setModel()`（拒绝空值），chat/TUI 的
   `/model [name]`，TUI 头部即时反映新模型。用 mock server 验证两次请求分别使用
   model-a / model-b；新增 1 个测试（共 306 个）。
+- [x] M13.108 Web UI 会话分支 —— 2026-12-22：`POST /api/sessions/:id/fork`（201/404），
+  会话列表增加 ⑂ 按钮，分支后自动切到新会话。HTTP 测试 + headless Chrome 实测
+  （会话数 2→3，active 切到分支）；新增 1 个测试（共 307 个）。

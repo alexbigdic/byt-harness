@@ -255,9 +255,11 @@ async function sessions() {
     label.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
     const rename = document.createElement('button'); rename.className = 'mini'; rename.textContent = '✎'; rename.title = 'Rename session';
     rename.onclick = (e) => { e.stopPropagation(); void renameSession(s); };
+    const fork = document.createElement('button'); fork.className = 'mini'; fork.textContent = '⑂'; fork.title = 'Fork session';
+    fork.onclick = (e) => { e.stopPropagation(); void forkSession(s); };
     const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
     remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
-    li.append(label, rename, remove);
+    li.append(label, rename, fork, remove);
     li.onclick = () => {
       document.querySelector('aside').classList.remove('open');
       void openSession(s.id);
@@ -273,6 +275,13 @@ async function renameSession(s) {
   if (!r.ok) { setStatus('rename failed: HTTP ' + r.status); return; }
   setStatus('renamed ' + shortId(s.id));
   await sessions();
+}
+async function forkSession(s) {
+  const r = await apiFetch('/api/sessions/' + encodeURIComponent(s.id) + '/fork', {method:'POST'});
+  if (!r.ok) { setStatus('fork failed: HTTP ' + r.status); return; }
+  const meta = await r.json();
+  setStatus('forked ' + shortId(s.id) + ' → ' + shortId(meta.id));
+  await openSession(meta.id);
 }
 async function deleteSession(s) {
   if (!confirm('Delete session ' + shortId(s.id) + '?')) return;

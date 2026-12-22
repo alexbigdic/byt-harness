@@ -513,3 +513,42 @@ test("HTTP approval flow allows a gated tool call", async () => {
     await workspace.cleanup();
   }
 });
+
+test("HTTP sessions can be forked", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  try {
+    const store = new SessionStore(sessions.root);
+    const source = await store.create({ workspace: workspace.root, model: "m", title: "source" });
+    await store.append(source.id, { role: "user", content: "hello" });
+    const harness = new Harness({
+      provider: new ScriptedProvider([]),
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: store,
+    });
+    const server = createBytServer({ harness, sessionStore: store });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const created = await fetch(`${base}/api/sessions/${source.id}/fork`, { method: "POST" });
+    assert.equal(created.status, 201);
+    const forked = (await created.json()) as { id: string; title: string };
+    assert.notEqual(forked.id, source.id);
+    assert.equal(forked.title, "source (fork)");
+    assert.equal((await store.load(forked.id)).messages.length, 1);
+
+    const missing = await fetch(`${base}/api/sessions/nope/fork`, { method: "POST" });
+    assert.equal(missing.status, 404);
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});

@@ -4,6 +4,11 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-22
+
+### Added
+- Fork a session from the web UI (`POST /api/sessions/:id/fork`, ⑂ button).
+
 ## [0.77.0] - 2026-12-22
 
 ### Added

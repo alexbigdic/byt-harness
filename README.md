@@ -114,7 +114,7 @@ Modes: `read-only`, `plan`, `ask` (default), `allowlist`, `yolo`.
 byt --continue "keep going"        # latest session for this workspace
 byt --resume 071915-2bfe15 "go"    # full id or unique short id
 byt sessions search "rollback"    # full-text search over past sessions
-byt sessions fork <id> --title "branch A" --at 2
+byt sessions fork <id> --title "branch A" --at 2   # also ⑂ in the web UI
 byt export --latest --output recap.md
 byt undo                          # revert the last file-changing tool call
 ```
@@ -173,7 +173,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 306 tests
+pnpm test          # 307 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

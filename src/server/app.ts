@@ -128,6 +128,23 @@ async function handleRequest(
     }
     return;
   }
+  if (method === "POST" && /^\/api\/sessions\/[^/]+\/fork$/.test(url.pathname)) {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/sessions/".length, -"/fork".length),
+    );
+    try {
+      const meta = await options.sessionStore.fork(id);
+      sendJson(response, 201, meta);
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+    }
+    return;
+  }
   if (
     (method === "PATCH" || method === "DELETE") &&
     url.pathname.startsWith("/api/sessions/")
