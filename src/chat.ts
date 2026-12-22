@@ -3,6 +3,7 @@ import type { Harness } from "./harness.js";
 import type { ChatMessage, ImageInput } from "./providers/types.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import { CheckpointStore } from "./checkpoints.js";
+import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { shortId, type SessionStore } from "./session/store.js";
 
 export interface ChatApprovalState {
@@ -18,6 +19,8 @@ export interface ChatOptions {
   history?: ChatMessage[];
   sessionStore?: SessionStore | null;
   approvalState: ChatApprovalState;
+  /** Custom prompt commands discovered from .byt/commands. */
+  commands?: CustomCommand[];
 }
 
 const HELP = `commands:
@@ -61,11 +64,14 @@ export async function chatMain(options: ChatOptions): Promise<number> {
   while (true) {
     const line = await askLine(rl, "byt> ");
     if (line === null) break;
-    const input = line.trim();
+    let input = line.trim();
     if (!input) continue;
     if (input === "/exit" || input === "/quit") break;
     if (input === "/help") {
-      process.stderr.write(`${HELP}\n\n`);
+      const custom = (options.commands ?? [])
+        .map((command) => `  /${command.name}${command.description ? `  ${command.description}` : ""}`)
+        .join("\n");
+      process.stderr.write(`${HELP}${custom ? `\ncustom commands:\n${custom}` : ""}\n\n`);
       continue;
     }
     if (input === "/session") {
@@ -195,7 +201,10 @@ export async function chatMain(options: ChatOptions): Promise<number> {
       }
       continue;
     }
-    if (input.startsWith("/")) {
+    const matched = matchCommand(input, options.commands ?? []);
+    if (matched) {
+      input = expandCommand(matched.command, matched.args);
+    } else if (input.startsWith("/")) {
       process.stderr.write(`unknown command: ${input} (try /help)\n\n`);
       continue;
     }

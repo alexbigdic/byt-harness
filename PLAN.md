@@ -522,3 +522,8 @@ PLAN.md
   会话（可截断到前 N 条消息）为新会话，源会话不变；CLI `byt sessions fork <id>
   [--title] [--at]`，chat 与 TUI 的 `/fork [title]`。新增 1 个测试（共 292 个），
   并用 CLI 与 pty 实际验证分支创建。
+- [x] M13.105 自定义命令 —— 2026-12-21：`.byt/commands/*.md` 与
+  `~/.byt-harness/commands/*.md`（可选 frontmatter description），正文支持
+  `$ARGUMENTS`/`$1..$9`，无占位符时追加参数；`/<name> args` 在 print、chat、TUI
+  中展开为提示词，内置命令优先；`byt commands` 可列出。新增 5 个测试
+  （4 个单元 + 1 个 CLI 集成，共 297 个），并用真实模型验证 `/summarize math.js`。

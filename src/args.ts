@@ -20,6 +20,7 @@ Usage:
   byt memory <list|add|search|remove> [options]
   byt acp [options]                 Agent Client Protocol server (stdio)
   byt undo [options]                Revert the last file-changing tool call
+  byt commands [-C <dir>] [--json]   List custom prompt commands
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)

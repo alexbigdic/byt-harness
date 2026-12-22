@@ -43,6 +43,8 @@ import { MemoryStore } from "./memory/store.js";
 import { memoryMain } from "./memory-cli.js";
 import { acpMain } from "./acp/cli.js";
 import { undoMain } from "./undo-cli.js";
+import { commandsMain } from "./commands-cli.js";
+import { discoverCommands, expandCommand, matchCommand } from "./commands.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
@@ -58,6 +60,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "memory") return memoryMain(argv.slice(1));
   if (argv[0] === "acp") return acpMain(argv.slice(1));
   if (argv[0] === "undo") return undoMain(argv.slice(1));
+  if (argv[0] === "commands") return commandsMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
   if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
   const parsed = parseArgs(argv);
@@ -102,7 +105,7 @@ async function main(argv: string[]): Promise<number> {
     process.stderr.write("byt: --tui requires a TTY.\n");
     return 2;
   }
-  const prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
+  let prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
   if (!chatMode && !tuiMode && (prompt === undefined || prompt.trim() === "")) {
     process.stderr.write("byt: no prompt given.\nTry 'byt \"say hi\"' or 'byt --help'.\n");
     return 2;
@@ -117,6 +120,22 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     throw error;
+  }
+
+  let customCommands;
+  try {
+    const discoveredCommands = await discoverCommands({ workspace: workspace.root });
+    for (const warning of discoveredCommands.warnings) {
+      if (!parsed.json) process.stderr.write(`byt: command warning: ${warning}\n`);
+    }
+    customCommands = discoveredCommands.commands;
+  } catch (error) {
+    process.stderr.write(`byt: cannot load custom commands: ${messageOf(error)}\n`);
+    return 2;
+  }
+  if (prompt !== undefined) {
+    const matched = matchCommand(prompt, customCommands);
+    if (matched) prompt = expandCommand(matched.command, matched.args);
   }
 
   const discoveredSkills = await discoverSkills({ workspace: workspace.root });
@@ -285,6 +304,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       return await runTui({
         harness: tuiHarness,
+        commands: customCommands,
         images: userImages,
         sessionId,
         history,
@@ -322,6 +342,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       return await chatMain({
         harness: chatHarness,
+        commands: customCommands,
         images: userImages,
         sessionId,
         history,

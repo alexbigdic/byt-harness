@@ -2,7 +2,7 @@
 
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**38 个评测任务全量 38/38；292 个测试全绿**
+当前进度：**38 个评测任务全量 38/38；297 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -40,7 +40,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 292 个测试
+pnpm test        # 297 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -377,6 +377,31 @@ BYT_SANDBOX=off pnpm byt "..."
 
 沙箱不是完整的安全边界：它依赖平台工具，且允许的包缓存目录仍可写。不要用它执行
 不受信任的代码；真正需要强隔离时应使用容器/虚拟机。
+
+## 自定义命令
+
+把常用提示词写成 Markdown，之后用 `/<name> 参数` 直接调用（CLI、chat、TUI 都支持）：
+
+```text
+.byt/commands/review.md
+~/.byt-harness/commands/review.md
+```
+
+```markdown
+---
+description: Review a file for bugs
+---
+Review $1 for bugs and report file names and line numbers.
+```
+
+- 工作区命令优先于全局同名命令
+- 正文可用 `$ARGUMENTS`（全部参数）或 `$1`…`$9`（单个参数）；没有占位符时参数会追加到末尾
+- 内置命令（/help、/new 等）优先于同名自定义命令
+
+```bash
+byt commands                 # 列出可用命令
+byt "/review src/a.ts"        # 直接调用
+```
 
 ## 技能
 

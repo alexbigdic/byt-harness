@@ -597,3 +597,56 @@ test("--json emits one machine-readable result", async () => {
     await temp.cleanup();
   }
 });
+
+test("CLI expands a custom command before calling the model", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      sse(res, { choices: [{ delta: { content: "reviewed" }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const commandsDir = join(temp.root, ".byt", "commands");
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(commandsDir, { recursive: true });
+    await writeFile(
+      join(commandsDir, "review.md"),
+      "---\ndescription: Review code\n---\nReview $ARGUMENTS for bugs and report the file names.",
+    );
+    const env = {
+      BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      BYT_SESSIONS_DIR: join(temp.root, ".sessions"),
+    };
+    const result = await runCli(
+      [
+        "--base-url",
+        `http://127.0.0.1:${port}/v1`,
+        "--api-key",
+        "test-key",
+        "--yolo",
+        "-p",
+        "-C",
+        temp.root,
+        "/review src/a.ts",
+      ],
+      env,
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const messages = requests[0]!.messages as Array<{ role: string; content: string }>;
+    const user = messages.find((message) => message.role === "user")!;
+    assert.equal(user.content, "Review src/a.ts for bugs and report the file names.");
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});

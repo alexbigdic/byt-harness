@@ -5,6 +5,7 @@ import type { Harness } from "./harness.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { CheckpointStore } from "./checkpoints.js";
+import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -27,6 +28,8 @@ export interface TuiOptions {
     ask?: (request: PermissionRequest) => Promise<Approval>;
   };
   initialPrompt?: string;
+  /** Custom prompt commands discovered from .byt/commands. */
+  commands?: CustomCommand[];
 }
 
 type EntryKind = "user" | "assistant" | "tool" | "error" | "info";
@@ -53,6 +56,7 @@ function TuiApp({
   sessionStore,
   approvalState,
   initialPrompt,
+  commands,
 }: TuiOptions): React.ReactElement {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -85,6 +89,7 @@ function TuiApp({
   const startedRef = useRef(false);
   const pendingDeleteRef = useRef<string | null>(null);
   const imagesRef = useRef(initialImages);
+  const commandsRef = useRef(commands ?? []);
 
   useEffect(() => {
     if (!out.isTTY) return;
@@ -143,8 +148,10 @@ function TuiApp({
   }
 
   async function submitPrompt(raw: string): Promise<void> {
-    const prompt = raw.trim();
+    let prompt = raw.trim();
     if (prompt === "" || busyRef.current || approval) return;
+    const matched = matchCommand(prompt, commandsRef.current);
+    if (matched) prompt = expandCommand(matched.command, matched.args);
     if (prompt.startsWith("/")) {
       setEditor("", 0);
       try {
