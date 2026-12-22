@@ -195,3 +195,35 @@ test("Harness accepts an explicit PermissionGate", async () => {
     await workspace.cleanup();
   }
 });
+
+test("setModel switches the model for later turns", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [{ type: "text_delta", text: "one" }, { type: "finish", reason: "stop" }],
+      [{ type: "text_delta", text: "two" }, { type: "finish", reason: "stop" }],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "first-model",
+      workspace: workspace.root,
+      permission: { mode: "read-only" },
+    });
+    assert.equal(harness.model, "first-model");
+    assert.equal((await harness.run("a")).text, "one");
+    harness.setModel(" second-model ");
+    assert.equal(harness.model, "second-model");
+    assert.equal((await harness.run("b")).text, "two");
+    assert.equal(provider.requests[0]!.model, "first-model");
+    assert.equal(provider.requests[1]!.model, "second-model");
+
+    assert.throws(() => harness.setModel("  "), /must not be empty/);
+    assert.equal(harness.model, "second-model");
+    assert.throws(
+      () => new Harness({ provider, model: " ", workspace: workspace.root }),
+      /must not be empty/,
+    );
+  } finally {
+    await workspace.cleanup();
+  }
+});

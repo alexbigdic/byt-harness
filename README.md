@@ -41,7 +41,8 @@ byt "fix the failing test and rerun it"
 ```
 
 Run without a prompt in a terminal to start an interactive chat, or `byt --tui`
-for the full-screen interface.
+for the full-screen interface. Inside chat or TUI, `/model` shows the current model and
+`/model <name>` switches it for subsequent turns.
 
 Reference files inline with `@path` (one-shot, chat and TUI):
 
@@ -172,7 +173,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 305 tests
+pnpm test          # 306 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

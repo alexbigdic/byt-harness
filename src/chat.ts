@@ -30,6 +30,7 @@ const HELP = `commands:
   /session    show the current session
   /sessions   list recent sessions
   /resume <id> resume a session by id or short prefix
+  /model [name] show or switch the model
   /undo       revert the last file-changing tool call
   /rename <title> rename the current session
   /fork [title]  branch the current session into a new one
@@ -73,6 +74,20 @@ export async function chatMain(options: ChatOptions): Promise<number> {
         .map((command) => `  /${command.name}${command.description ? `  ${command.description}` : ""}`)
         .join("\n");
       process.stderr.write(`${HELP}${custom ? `\ncustom commands:\n${custom}` : ""}\n\n`);
+      continue;
+    }
+    if (input === "/model" || input.startsWith("/model ")) {
+      const next = input.slice("/model".length).trim();
+      if (!next) {
+        process.stderr.write(`model ${harness.model}\n\n`);
+        continue;
+      }
+      try {
+        harness.setModel(next);
+        process.stderr.write(`model set to ${harness.model}\n\n`);
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n`);
+      }
       continue;
     }
     if (input === "/session") {

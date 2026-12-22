@@ -73,6 +73,7 @@ function TuiApp({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("ready");
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [modelName, setModelName] = useState(harness.model);
   const [sessionId, setSessionId] = useState(initialSessionId);
   const [approval, setApproval] = useState<PermissionRequest | null>(null);
   const [scrollOffset, setScrollOffset] = useState(0);
@@ -270,6 +271,21 @@ function TuiApp({
             "↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
         );
         return;
+      case "/model": {
+        const next = command.slice("/model".length).trim();
+        if (!next) {
+          addEntry("info", `model ${harness.model}`);
+          return;
+        }
+        try {
+          harness.setModel(next);
+          setModelName(harness.model);
+          addEntry("info", `model set to ${harness.model}`);
+        } catch (error) {
+          addEntry("error", error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
       case "/session":
         addEntry("info", `session ${sessionId ?? "ephemeral"} · ${harness.model} · ${harness.workspace.root}`);
         return;
@@ -558,7 +574,7 @@ function TuiApp({
       <Box borderStyle="round" borderColor="cyan" paddingX={1} height={3}>
         <Text wrap="truncate-end">
           <Text bold color="cyan">byt-harness</Text>
-          <Text dimColor> · {harness.model} · {harness.permissionMode} · {harness.workspace.root}</Text>
+          <Text dimColor> · {modelName} · {harness.permissionMode} · {harness.workspace.root}</Text>
         </Text>
       </Box>
 

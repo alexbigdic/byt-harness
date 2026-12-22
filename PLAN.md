@@ -531,3 +531,6 @@ PLAN.md
   `<referenced_file>` 块附加（去重、最多 10 个、单文件 50 KB、总计 100 KB、跳过二进制/
   目录），未知路径不动、越界路径拒绝；one-shot、chat、TUI 均支持。新增 4 个测试
   （3 个单元 + 1 个 CLI 集成，共 305 个），并用真实模型验证。
+- [x] M13.107 会话内切换模型 —— 2026-12-22：`Harness.setModel()`（拒绝空值），chat/TUI 的
+  `/model [name]`，TUI 头部即时反映新模型。用 mock server 验证两次请求分别使用
+  model-a / model-b；新增 1 个测试（共 306 个）。

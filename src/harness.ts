@@ -80,7 +80,7 @@ export interface HarnessRunResult {
  */
 export class Harness {
   readonly provider: Provider;
-  readonly model: string;
+  private currentModel: string;
   readonly workspace: Workspace;
   readonly registry: ToolRegistry;
   readonly gate: PermissionGate;
@@ -100,7 +100,8 @@ export class Harness {
 
   constructor(options: HarnessOptions) {
     this.provider = options.provider;
-    this.model = options.model;
+    if (!options.model.trim()) throw new Error("model must not be empty");
+    this.currentModel = options.model.trim();
     this.workspace =
       options.workspace instanceof Workspace
         ? options.workspace
@@ -133,6 +134,17 @@ export class Harness {
         mode: this.gate.permissionMode,
         skills: options.skills,
       });
+  }
+
+  get model(): string {
+    return this.currentModel;
+  }
+
+  /** Switch the model for subsequent turns in this session. */
+  setModel(model: string): void {
+    const next = model.trim();
+    if (!next) throw new Error("model must not be empty");
+    this.currentModel = next;
   }
 
   get permissionMode() {

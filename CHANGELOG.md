@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-22
+
+### Added
+- `/model` in chat and TUI to show or switch the model for later turns
+  (`Harness.setModel`).
+
 ## [0.76.0] - 2026-12-22
 
 ### Added
