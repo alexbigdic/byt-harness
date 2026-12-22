@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-22
+
+### Added
+- `@` file completion in the TUI: a fuzzy candidate list and Tab completion backed by
+  a bounded workspace listing.
+
 ## [0.78.0] - 2026-12-22
 
 ### Added

@@ -44,7 +44,8 @@ Run without a prompt in a terminal to start an interactive chat, or `byt --tui`
 for the full-screen interface. Inside chat or TUI, `/model` shows the current model and
 `/model <name>` switches it for subsequent turns.
 
-Reference files inline with `@path` (one-shot, chat and TUI):
+Reference files inline with `@path` (one-shot, chat and TUI; in the TUI type `@`
+and press Tab to complete from the workspace):
 
 ```bash
 byt "explain @src/agent/loop.ts and @src/harness.ts"
@@ -173,7 +174,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 307 tests
+pnpm test          # 311 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

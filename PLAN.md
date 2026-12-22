@@ -537,3 +537,8 @@ PLAN.md
 - [x] M13.108 Web UI 会话分支 —— 2026-12-22：`POST /api/sessions/:id/fork`（201/404），
   会话列表增加 ⑂ 按钮，分支后自动切到新会话。HTTP 测试 + headless Chrome 实测
   （会话数 2→3，active 切到分支）；新增 1 个测试（共 307 个）。
+- [x] M13.109 TUI 文件补全 —— 2026-12-22：`src/tui/files.ts` 提供有界的工作区文件列表
+  （忽略 node_modules 等）、光标处 `@mention` 解析、模糊排序（前缀 > 文件名前缀 >
+  子序列）与就地补全；TUI 输入 `@` 时显示候选，Tab 循环补全。用 pty 端到端验证：
+  输入 `@har` + Tab + Enter 后，真实请求体包含 `@src/harness.ts` 和内联的 harness 源码。
+  新增 4 个测试（共 311 个）。

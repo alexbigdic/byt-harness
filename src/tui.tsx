@@ -7,6 +7,7 @@ import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { expandMentions } from "./mentions.js";
+import { completeMention, listWorkspaceFiles, mentionAt, rankFiles } from "./tui/files.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -74,6 +75,8 @@ function TuiApp({
   const [status, setStatus] = useState("ready");
   const [usage, setUsage] = useState<Usage | null>(null);
   const [modelName, setModelName] = useState(harness.model);
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+  const completionIndex = useRef(0);
   const [sessionId, setSessionId] = useState(initialSessionId);
   const [approval, setApproval] = useState<PermissionRequest | null>(null);
   const [scrollOffset, setScrollOffset] = useState(0);
@@ -92,6 +95,10 @@ function TuiApp({
   const pendingDeleteRef = useRef<string | null>(null);
   const imagesRef = useRef(initialImages);
   const commandsRef = useRef(commands ?? []);
+
+  useEffect(() => {
+    void listWorkspaceFiles(harness.workspace.root, { limit: 5000 }).then(setWorkspaceFiles);
+  }, [harness.workspace.root]);
 
   useEffect(() => {
     if (!out.isTTY) return;
@@ -128,6 +135,7 @@ function TuiApp({
 
   function setEditor(value: string, position = cursorRef.current): void {
     const next = Math.max(0, Math.min(value.length, position));
+    if (value !== inputRef.current) completionIndex.current = 0;
     inputRef.current = value;
     cursorRef.current = next;
     setInput(value);
@@ -433,6 +441,23 @@ function TuiApp({
     }
   }
 
+  function mentionMatches(): string[] {
+    const mention = mentionAt(inputRef.current, cursorRef.current);
+    if (!mention || workspaceFiles.length === 0) return [];
+    return rankFiles(workspaceFiles, mention.query, 5);
+  }
+
+  function completeMentionAtCursor(): boolean {
+    const matches = mentionMatches();
+    if (matches.length === 0) return false;
+    const index = completionIndex.current % matches.length;
+    const next = completeMention(inputRef.current, cursorRef.current, matches[index]!);
+    setEditor(next.input, next.cursor);
+    // setEditor resets the index for a changed value; keep cycling here.
+    completionIndex.current = index + 1;
+    return true;
+  }
+
   function insertText(value: string): void {
     if (value === "") return;
     const position = cursorRef.current;
@@ -534,7 +559,11 @@ function TuiApp({
       deleteForward();
       return;
     }
-    if (!key.ctrl && !key.meta && !key.escape && !key.tab) insertText(value);
+    if (key.tab) {
+      completeMentionAtCursor();
+      return;
+    }
+    if (!key.ctrl && !key.meta && !key.escape) insertText(value);
   });
 
   useEffect(() => {
@@ -589,6 +618,18 @@ function TuiApp({
       </Box>
 
       {approval ? <ApprovalView request={approval} height={approvalHeight} /> : null}
+
+      {!approval && !busy && mentionMatches().length > 0 ? (
+        <Box flexDirection="column" paddingX={1}>
+          <Text dimColor>Tab 补全文件：</Text>
+          {mentionMatches().map((file) => (
+            <Text key={file} dimColor>
+              {"  "}
+              {file}
+            </Text>
+          ))}
+        </Box>
+      ) : null}
 
       <Box borderStyle="round" borderColor={approval ? "yellow" : busy ? "gray" : "cyan"} paddingX={1} height={4} flexDirection="column">
         {approval ? (
