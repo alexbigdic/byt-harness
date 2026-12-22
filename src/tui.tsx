@@ -7,6 +7,7 @@ import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { expandMentions } from "./mentions.js";
+import { costOf, formatCost, type PricingTable } from "./pricing.js";
 import { completeMention, listWorkspaceFiles, mentionAt, rankFiles } from "./tui/files.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
@@ -32,6 +33,8 @@ export interface TuiOptions {
   initialPrompt?: string;
   /** Custom prompt commands discovered from .byt/commands. */
   commands?: CustomCommand[];
+  /** Optional per-model prices (USD per 1M tokens) for cost display. */
+  pricing?: PricingTable;
 }
 
 type EntryKind = "user" | "assistant" | "tool" | "error" | "info";
@@ -59,6 +62,7 @@ function TuiApp({
   approvalState,
   initialPrompt,
   commands,
+  pricing,
 }: TuiOptions): React.ReactElement {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -585,8 +589,9 @@ function TuiApp({
   const visibleCount = Math.max(2, Math.floor(bodyHeight / 2));
   const start = Math.max(0, entries.length - visibleCount - scrollOffset);
   const visible = entries.slice(start, start + visibleCount);
+  const cost = formatCost(costOf(usage, harness.model, pricing));
   const usageText = usage
-    ? `${usage.promptTokens} in / ${usage.completionTokens} out`
+    ? `${usage.promptTokens} in / ${usage.completionTokens} out${cost ? ` · ${cost}` : ""}`
     : "no tokens yet";
   const hint = approval
     ? "y allow · a always · n deny"

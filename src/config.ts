@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ProviderKind } from "./providers/index.js";
+import { parsePricing, type PricingTable } from "./pricing.js";
 import { isProviderKind } from "./providers/index.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ export interface FileConfig {
   temperature?: number;
   contextWindow?: number;
   skillAutoApproveThreshold?: number;
+  pricing?: PricingTable;
 }
 
 export interface ConfigOverrides {
@@ -28,6 +30,7 @@ export interface ConfigOverrides {
   temperature?: number;
   contextWindow?: number;
   skillAutoApproveThreshold?: number;
+  pricing?: PricingTable;
 }
 
 export interface Config {
@@ -41,6 +44,7 @@ export interface Config {
   temperature?: number;
   contextWindow: number;
   skillAutoApproveThreshold?: number;
+  pricing?: PricingTable;
 }
 
 export class ConfigError extends Error {
@@ -83,6 +87,12 @@ export function loadFileConfig(path: string): FileConfig {
   const obj = parsed as Record<string, unknown>;
   const contextWindow = optionalNumber(obj, "contextWindow", path);
   const skillAutoApproveThreshold = optionalNumber(obj, "skillAutoApproveThreshold", path);
+  let pricing: PricingTable | undefined;
+  try {
+    pricing = parsePricing(obj.pricing);
+  } catch (error) {
+    throw new ConfigError(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
   return {
     apiKey: optionalString(obj, "apiKey", path),
     baseUrl: optionalString(obj, "baseUrl", path),
@@ -93,6 +103,7 @@ export function loadFileConfig(path: string): FileConfig {
     temperature: optionalNumber(obj, "temperature", path),
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(skillAutoApproveThreshold === undefined ? {} : { skillAutoApproveThreshold }),
+    ...(pricing === undefined ? {} : { pricing }),
   };
 }
 
@@ -139,6 +150,16 @@ export function resolveConfig(input: {
     overrides.skillAutoApproveThreshold ??
     parseOptionalNumber(env.BYT_SKILL_AUTO_APPROVE, "BYT_SKILL_AUTO_APPROVE") ??
     file.skillAutoApproveThreshold;
+  let pricing: PricingTable | undefined;
+  try {
+    const envPricing = env.BYT_PRICING?.trim();
+    pricing =
+      overrides.pricing ??
+      (envPricing ? parsePricing(JSON.parse(envPricing) as unknown) : undefined) ??
+      file.pricing;
+  } catch (error) {
+    throw new ConfigError(`pricing: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   assertHttpUrl(baseUrl);
   if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
@@ -164,6 +185,7 @@ export function resolveConfig(input: {
     maxTotalTokens,
     temperature,
     contextWindow,
+    ...(pricing === undefined ? {} : { pricing }),
   };
 }
 

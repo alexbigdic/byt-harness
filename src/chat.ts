@@ -5,6 +5,7 @@ import type { Approval, PermissionRequest } from "./permissions.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { expandMentions } from "./mentions.js";
+import { costOf, formatCost, type PricingTable } from "./pricing.js";
 import { shortId, type SessionStore } from "./session/store.js";
 
 export interface ChatApprovalState {
@@ -22,6 +23,8 @@ export interface ChatOptions {
   approvalState: ChatApprovalState;
   /** Custom prompt commands discovered from .byt/commands. */
   commands?: CustomCommand[];
+  /** Optional per-model prices (USD per 1M tokens) for cost display. */
+  pricing?: PricingTable;
 }
 
 const HELP = `commands:
@@ -260,11 +263,13 @@ export async function chatMain(options: ChatOptions): Promise<number> {
             if (!event.ok) process.stderr.write(`✗ ${event.name}: ${firstLine(event.content)}\n`);
             else process.stderr.write(`${indent(truncate(event.content, 1200))}\n`);
             break;
-          case "usage":
+          case "usage": {
+            const cost = formatCost(costOf(event.usage, harness.model, options.pricing));
             process.stderr.write(
-              `tokens: ${event.usage.promptTokens} in / ${event.usage.completionTokens} out\n`,
+              `tokens: ${event.usage.promptTokens} in / ${event.usage.completionTokens} out${cost ? ` · ${cost}` : ""}\n`,
             );
             break;
+          }
           case "context_compact":
             process.stderr.write(`context: ${event.beforeTokens} → ${event.afterTokens} tokens\n`);
             break;

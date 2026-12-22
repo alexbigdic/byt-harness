@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-22
+
+### Added
+- Optional cost display: per-model pricing from config or `BYT_PRICING`, shown in
+  `--json` (`cost`), chat and the TUI status bar.
+
 ## [0.79.0] - 2026-12-22
 
 ### Added

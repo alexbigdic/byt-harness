@@ -86,6 +86,10 @@ Configuration precedence: CLI flags > environment > `~/.byt-harness/config.json`
 Useful variables: `BYT_API_KEY`, `BYT_BASE_URL`, `BYT_MODEL`, `BYT_PROVIDER`,
 `BYT_CONTEXT_WINDOW`, `BYT_SESSIONS_DIR`, `BYT_MEMORY_PATH`, `BYT_CHECKPOINTS_DIR`.
 
+Cost display is opt-in: provide per-model prices (USD per 1M tokens) in `~/.byt-harness/config.json`
+as `"pricing": {"model": {"input": 3, "output": 15}}` or in `BYT_PRICING` (same JSON).
+`--json` then reports `cost`, and chat/TUI show it next to token usage.
+
 ## Built-in tools
 
 Reading: `read_file` (text, DOCX/XLSX/PPTX/PDF, sheet selection, large files),
@@ -174,7 +178,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 311 tests
+pnpm test          # 315 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

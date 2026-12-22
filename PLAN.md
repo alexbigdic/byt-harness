@@ -542,3 +542,7 @@ PLAN.md
   子序列）与就地补全；TUI 输入 `@` 时显示候选，Tab 循环补全。用 pty 端到端验证：
   输入 `@har` + Tab + Enter 后，真实请求体包含 `@src/harness.ts` 和内联的 harness 源码。
   新增 4 个测试（共 311 个）。
+- [x] M13.110 费用显示 —— 2026-12-22：`src/pricing.ts`（校验价格表、精确/最长前缀匹配、
+  按 1M tokens 计算、格式化）；配置项 `pricing` 与 `BYT_PRICING`；`--json` 输出 `cost`，
+  chat/TUI 在用量旁显示。用真实请求验证：8,703 in / 3 out × ($0.5, $1.5)/1M = $0.004356。
+  新增 4 个测试（共 315 个）。

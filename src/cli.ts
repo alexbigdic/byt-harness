@@ -39,6 +39,7 @@ import { serveMain } from "./server/cli.js";
 import type { SubagentRequest, SubagentResult } from "./tools/types.js";
 import { Workspace, WorkspaceError } from "./workspace.js";
 import { loadImageInputs } from "./images.js";
+import { costOf } from "./pricing.js";
 import { MemoryStore } from "./memory/store.js";
 import { memoryMain } from "./memory-cli.js";
 import { acpMain } from "./acp/cli.js";
@@ -317,6 +318,7 @@ async function main(argv: string[]): Promise<number> {
         sessionStore: sessionStore ?? null,
         approvalState,
         initialPrompt: prompt,
+        pricing: config.pricing,
       });
     } finally {
       removeSigint();
@@ -354,6 +356,7 @@ async function main(argv: string[]): Promise<number> {
         history,
         sessionStore: sessionStore ?? null,
         approvalState,
+        pricing: config.pricing,
       });
     } finally {
       await mcpManager?.close();
@@ -521,6 +524,7 @@ async function main(argv: string[]): Promise<number> {
           session: sessionId ?? null,
           turns: jsonTurns,
           usage: jsonUsage,
+          cost: costOf(jsonUsage, config.model, config.pricing) ?? null,
           error: jsonError,
         })}\n`,
       );

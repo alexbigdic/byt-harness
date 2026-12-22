@@ -87,3 +87,18 @@ test("context window defaults and can be overridden", () => {
   assert.throws(() => resolveConfig({ env: { BYT_CONTEXT_WINDOW: "0" } }), ConfigError);
   assert.throws(() => resolveConfig({ overrides: { contextWindow: 1.5 } }), ConfigError);
 });
+
+test("parses pricing from the env and rejects invalid tables", () => {
+  const config = resolveConfig({
+    env: { BYT_PRICING: JSON.stringify({ "test-model": { input: 2, output: 8 } }) },
+  });
+  assert.deepEqual(config.pricing, { "test-model": { input: 2, output: 8 } });
+  assert.throws(
+    () => resolveConfig({ env: { BYT_PRICING: "{not json" } }),
+    /pricing/,
+  );
+  assert.throws(
+    () => resolveConfig({ env: { BYT_PRICING: JSON.stringify({ m: { input: -2, output: 1 } }) } }),
+    /pricing/,
+  );
+});
