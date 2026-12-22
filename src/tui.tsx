@@ -6,6 +6,7 @@ import type { Approval, PermissionRequest } from "./permissions.js";
 import type { ChatMessage, ImageInput, Usage } from "./providers/types.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
+import { expandMentions } from "./mentions.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -152,6 +153,11 @@ function TuiApp({
     if (prompt === "" || busyRef.current || approval) return;
     const matched = matchCommand(prompt, commandsRef.current);
     if (matched) prompt = expandCommand(matched.command, matched.args);
+    if (prompt.includes("@")) {
+      const withFiles = await expandMentions(prompt, { workspace: harness.workspace.root });
+      for (const warning of withFiles.warnings) addEntry("info", warning);
+      prompt = withFiles.text;
+    }
     if (prompt.startsWith("/")) {
       setEditor("", 0);
       try {

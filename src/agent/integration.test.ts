@@ -650,3 +650,47 @@ test("CLI expands a custom command before calling the model", async () => {
     await temp.cleanup();
   }
 });
+
+test("CLI inlines @file mentions before calling the model", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      sse(res, { choices: [{ delta: { content: "ok" }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    await writeFile(join(temp.root, "notes.md"), "# Notes\n\n- first item\n");
+    const result = await runCli(
+      [
+        "--base-url",
+        `http://127.0.0.1:${port}/v1`,
+        "--api-key",
+        "test-key",
+        "--yolo",
+        "-p",
+        "-C",
+        temp.root,
+        "Summarize @notes.md",
+      ],
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const messages = requests[0]!.messages as Array<{ role: string; content: string }>;
+    const user = messages.find((message) => message.role === "user")!;
+    assert.match(user.content, /Summarize @notes\.md/);
+    assert.match(user.content, /<referenced_file path="notes\.md">\n# Notes\n\n- first item\n<\/referenced_file>/);
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});

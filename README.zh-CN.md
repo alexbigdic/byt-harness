@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；301 个测试全绿**
+当前进度：**39 个评测任务；305 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -41,7 +41,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 301 个测试
+pnpm test        # 305 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -301,6 +301,13 @@ Anthropic Messages API（原生适配器，含工具调用与图片）：
 ```bash
 ANTHROPIC_API_KEY=... pnpm byt --provider anthropic --model claude-sonnet-4-5 "hi"
 # --base-url 默认 https://api.anthropic.com/v1
+```
+
+引用工作区文件（`@路径`，一次最多 10 个、总计 100 KB；不存在的路径保持原样，
+工作区外路径会被拒绝）：
+
+```bash
+pnpm byt "解释 @src/agent/loop.ts 和 @src/harness.ts"
 ```
 
 从标准输入读取 prompt：

@@ -43,6 +43,14 @@ byt "fix the failing test and rerun it"
 Run without a prompt in a terminal to start an interactive chat, or `byt --tui`
 for the full-screen interface.
 
+Reference files inline with `@path` (one-shot, chat and TUI):
+
+```bash
+byt "explain @src/agent/loop.ts and @src/harness.ts"
+```
+Unknown paths are left untouched (emails like `user@example.com` are safe), paths outside the
+workspace are refused, and up to 10 files / 100 KB are inlined per prompt.
+
 ## Entry points
 
 | Command | What it does |
@@ -164,7 +172,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 297 tests
+pnpm test          # 305 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

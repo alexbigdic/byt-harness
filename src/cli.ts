@@ -45,6 +45,7 @@ import { acpMain } from "./acp/cli.js";
 import { undoMain } from "./undo-cli.js";
 import { commandsMain } from "./commands-cli.js";
 import { discoverCommands, expandCommand, matchCommand } from "./commands.js";
+import { expandMentions } from "./mentions.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
@@ -136,6 +137,11 @@ async function main(argv: string[]): Promise<number> {
   if (prompt !== undefined) {
     const matched = matchCommand(prompt, customCommands);
     if (matched) prompt = expandCommand(matched.command, matched.args);
+    const expanded = await expandMentions(prompt, { workspace: workspace.root });
+    for (const warning of expanded.warnings) {
+      if (!parsed.json) process.stderr.write(`byt: ${warning}\n`);
+    }
+    prompt = expanded.text;
   }
 
   const discoveredSkills = await discoverSkills({ workspace: workspace.root });

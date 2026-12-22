@@ -4,6 +4,7 @@ import type { ChatMessage, ImageInput } from "./providers/types.js";
 import type { Approval, PermissionRequest } from "./permissions.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
+import { expandMentions } from "./mentions.js";
 import { shortId, type SessionStore } from "./session/store.js";
 
 export interface ChatApprovalState {
@@ -208,6 +209,9 @@ export async function chatMain(options: ChatOptions): Promise<number> {
       process.stderr.write(`unknown command: ${input} (try /help)\n\n`);
       continue;
     }
+    const withFiles = await expandMentions(input, { workspace: harness.workspace.root });
+    for (const warning of withFiles.warnings) process.stderr.write(`byt: ${warning}\n`);
+    input = withFiles.text;
 
     const controller = new AbortController();
     currentController = controller;

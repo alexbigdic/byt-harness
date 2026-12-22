@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-22
+
+### Added
+- `@path` file references are inlined as context in one-shot, chat and TUI prompts
+  (workspace-jailed, 10 files / 100 KB per prompt).
+
 ## [0.75.0] - 2026-12-22
 
 ### Added
