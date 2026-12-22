@@ -1,0 +1,88 @@
+# Changelog
+
+Notable changes are listed here; every release is also tagged in git.
+
+## [Unreleased]
+
+## [0.75.0] - 2026-12-22
+
+### Added
+- English `README.md` with the detailed Chinese guide kept as `README.zh-CN.md`.
+- `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md`.
+- A documentation test that keeps README commands, relative links and the changelog in sync.
+
+## [0.74.0] - 2026-12-21
+
+### Added
+- Custom prompt commands from `.byt/commands/*.md` and `~/.byt-harness/commands/*.md`
+  with `$ARGUMENTS` / `$1`…`$9`, usable in one-shot, chat and TUI modes; `byt commands` lists them.
+
+## [0.73.0] - 2026-12-21
+
+### Added
+- Session branching: `byt sessions fork <id> [--title] [--at N]`, and `/fork` in chat and TUI.
+
+## [0.72.0] - 2026-12-21
+
+### Added
+- Full-text session search: `byt sessions search <query>` (BM25 over transcripts,
+  best matching line, workspace filter, `--json`).
+
+## [0.71.0] - 2026-12-21
+
+### Added
+- Undoable file checkpoints: `write_file`/`edit_file` back up originals, and
+  `byt undo` (`--list`, `--id`, `--yes`, `--json`), plus `/undo`, restores them.
+
+## [0.70.3] - 2026-12-21
+
+### Fixed
+- Approval timeouts now fire even when nothing else keeps the event loop alive.
+
+## [0.70.2] - 2026-12-21
+
+### Added
+- A manual/release-triggered npm trusted-publishing workflow with version guards.
+
+## [0.70.1] - 2026-12-21
+
+### Added
+- First npm publication of the package.
+
+## [0.70.0] - 2026-12-21
+
+### Added
+- Data-migration evaluation task.
+
+## [0.69.0] - 2026-12-21
+
+### Added
+- Role-aware multi-agent orchestration: `agents` with parallel or pipeline strategies.
+
+## [0.68.0] - 2026-12-21
+
+### Added
+- Office themes: DOCX fonts, headers, footers, page numbers and cover pages;
+  PPTX fonts and title colors.
+
+## [0.67.0] - 2026-12-21
+
+### Added
+- `byt acp`: an Agent Client Protocol server for editors.
+
+## [0.66.0] - 2026-12-21
+
+### Added
+- Hybrid vector retrieval for memory and workspace search, with pluggable embeddings.
+
+## [0.65.0] - 2026-12-21
+
+### Added
+- Browser approval flow for gated tool calls in the web UI.
+
+## [0.64.0] - 2026-12-21
+
+### Added
+- DOCX page setup (margins, orientation, size) and image alignment.
+
+Earlier releases: see `git log --oneline --decorate` (the project history is fully tagged).

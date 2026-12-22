@@ -1,6 +1,6 @@
 {
   "name": "byt-harness",
-  "version": "0.74.0",
+  "version": "0.75.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -46,7 +46,8 @@
     "dist",
     "README.md",
     "PLAN.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "license": "MIT",
   "publishConfig": {
