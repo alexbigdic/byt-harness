@@ -610,3 +610,48 @@ test("HTTP skills endpoints list, read, approve and reject drafts", async () => 
     await workspace.cleanup();
   }
 });
+
+test("HTTP run expands custom commands and @file mentions", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(join(workspace.root, ".byt", "commands"), { recursive: true });
+    await writeFile(
+      join(workspace.root, ".byt", "commands", "review.md"),
+      "---\ndescription: Review code\n---\nReview $1 carefully.",
+    );
+    await writeFile(join(workspace.root, "notes.md"), "# Notes\n\n- first item\n");
+    const provider = new ScriptedProvider([
+      [{ type: "text_delta", text: "done" }, { type: "finish", reason: "stop" }],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: null,
+    });
+    const server = createBytServer({ harness, sessionStore: null });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const response = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "/review @notes.md" }),
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    const user = provider.requests[0]!.messages.find((message) => message.role === "user")!;
+    assert.match(user.content ?? "", /^Review @notes\.md carefully\./);
+    assert.match(user.content ?? "", /<referenced_file path="notes\.md">\n# Notes\n\n- first item\n<\/referenced_file>/);
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+  }
+});

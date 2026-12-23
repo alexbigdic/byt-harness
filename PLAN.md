@@ -554,3 +554,7 @@ PLAN.md
   修复了 `resolveConfig()` 漏返回 `skillAutoApproveThreshold`/`skillAutoLearn` 的真实 bug。
   用 pty 验证 TUI 列表与批准、CDP 验证 Web 面板批准、真实模型验证自动学习
   （learned 1 skill: edit-verify-source-fix）。新增 6 个测试（共 321 个）。
+- [x] M13.112 Web 运行入口的命令与文件引用 —— 2026-12-22：`POST /api/run` 在调用模型前
+  展开自定义命令（`/name args`）与 `@file` 引用，与 one-shot/chat/TUI 一致；展开失败返回
+  400。HTTP 测试断言请求消息，并用真实模型经 Web 服务验证 `/summarize @notes.md`
+  正确摘要并提到首个标题。新增 1 个测试（共 322 个）。

@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-22
+
+### Added
+- The web UI run endpoint now expands custom commands and `@file` mentions, matching
+  the one-shot, chat and TUI interfaces.
+
 ## [0.81.0] - 2026-12-22
 
 ### Added

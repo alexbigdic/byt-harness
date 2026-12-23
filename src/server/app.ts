@@ -4,6 +4,8 @@ import type { Harness } from "../harness.js";
 import type { ImageInput } from "../providers/types.js";
 import { ApprovalBroker, writeSseEvent } from "./approvals.js";
 import { renderSessionMarkdown } from "../export.js";
+import { discoverCommands, expandCommand, matchCommand } from "../commands.js";
+import { expandMentions } from "../mentions.js";
 import { approveDraft, listDrafts, readDraft, rejectDraft } from "../skills-drafts.js";
 import { discoverSkills } from "../skills.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
@@ -301,6 +303,20 @@ async function runStream(
     sendJson(response, 400, { error: messageOf(error) });
     return;
   }
+  let effectivePrompt = prompt;
+  try {
+    const { commands } = await discoverCommands({ workspace: options.harness.workspace.root });
+    const matched = matchCommand(effectivePrompt, commands);
+    if (matched) effectivePrompt = expandCommand(matched.command, matched.args);
+    const expanded = await expandMentions(effectivePrompt, {
+      workspace: options.harness.workspace.root,
+    });
+    effectivePrompt = expanded.text;
+  } catch (error) {
+    sendJson(response, 400, { error: messageOf(error) });
+    return;
+  }
+
   const requestedSession =
     typeof body.sessionId === "string"
       ? body.sessionId
@@ -360,7 +376,7 @@ async function runStream(
 
   try {
     const consume = async (): Promise<void> => {
-    for await (const event of options.harness.stream(prompt, {
+    for await (const event of options.harness.stream(effectivePrompt, {
       sessionId,
       signal: controller.signal,
       ...(images.length > 0 ? { images } : {}),
