@@ -98,8 +98,13 @@ test("rejects an ambiguous session prefix", async () => {
     const a = await store.create({ workspace: "/w", model: "m", title: "a" });
     const b = await store.create({ workspace: "/w", model: "m", title: "b" });
     assert.notEqual(a.id, b.id);
-    // A 2-char time prefix may collide; find a genuinely shared fragment.
-    const shared = a.id.slice(9, 11);
+    // Use the real common prefix: a fixed slice can differ when the clock rolls over.
+    let shared = "";
+    for (let index = 0; index < Math.min(a.id.length, b.id.length); index += 1) {
+      if (a.id[index] !== b.id[index]) break;
+      shared += a.id[index];
+    }
+    assert.ok(shared.length >= 8, `common prefix too short: ${shared}`);
     await assert.rejects(() => store.resolve(shared), AmbiguousSessionError);
   } finally {
     rmSync(root, { recursive: true, force: true });

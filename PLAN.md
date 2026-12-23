@@ -572,3 +572,6 @@ PLAN.md
   （ok/session/turns/usage/cost/error），不混入原始文本。集成测试用 mock server 覆盖工具调用与
   usage，并断言每行都是 JSON；真实模型验证输出序列 `start|turn|text_delta=Hi|usage|done|summary`。
   新增 1 个测试（共 329 个）。
+- [x] M13.116 不稳定测试修复 —— 2026-12-23：`rejects an ambiguous session prefix` 用固定的
+  `id.slice(9,11)` 作为共同前缀，跨整点创建两个会话时不再相同（Node 24 CI 偶发失败）。
+  改为计算两个 id 的真实公共前缀；连续 3 次全量运行均 329/329 通过。

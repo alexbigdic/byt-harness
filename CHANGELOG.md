@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.84.1] - 2026-12-23
+
+### Fixed
+- A flaky session-prefix test used a fixed slice of the timestamp, which can differ when
+  two sessions are created across an hour boundary; it now uses the real common prefix.
+
 ## [0.84.0] - 2026-12-23
 
 ### Added
