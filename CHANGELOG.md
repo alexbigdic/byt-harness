@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-23
+
+### Added
+- `--jsonl` event stream for scripting: one JSON object per line (start, agent events,
+  done) plus a final summary with usage and cost.
+
 ## [0.83.2] - 2026-12-23
 
 ### Fixed

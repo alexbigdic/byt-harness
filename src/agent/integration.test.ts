@@ -694,3 +694,82 @@ test("CLI inlines @file mentions before calling the model", async () => {
     await temp.cleanup();
   }
 });
+
+test("--jsonl streams one JSON event per line with a final summary", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (requests.length === 1) {
+        sse(res, {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "list_dir", arguments: JSON.stringify({ path: "." }) },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        });
+        sse(res, { choices: [{ delta: {}, finish_reason: "tool_calls" }] });
+      } else {
+        sse(res, { choices: [{ delta: { content: "all done" }, finish_reason: null }] });
+        sse(res, {
+          choices: [],
+          usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 },
+        });
+        sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const result = await runCli(
+      [
+        "--base-url",
+        `http://127.0.0.1:${port}/v1`,
+        "--api-key",
+        "test-key",
+        "--yolo",
+        "--jsonl",
+        "-C",
+        temp.root,
+        "list files",
+      ],
+      { BYT_CONFIG_PATH: "/nonexistent/byt-config.json", BYT_SESSIONS_DIR: join(temp.root, ".sessions") },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const lines = result.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, any>);
+    const types = lines.map((line) => line.type);
+    assert.equal(types[0], "start");
+    assert.equal(types.at(-1), "summary");
+    assert.ok(types.includes("tool_start"), types.join(","));
+    assert.ok(types.includes("tool_result"), types.join(","));
+    const text = lines.filter((line) => line.type === "text_delta").map((line) => line.text).join("");
+    assert.equal(text, "all done");
+    const summary = lines.at(-1)!;
+    assert.equal(summary.ok, true);
+    assert.equal(typeof summary.session, "string");
+    assert.deepEqual(summary.usage, { promptTokens: 11, completionTokens: 4, totalTokens: 15 });
+    assert.equal(summary.error, null);
+    // Every line is JSON, so no raw assistant text leaks into the stream.
+    assert.doesNotMatch(result.stdout, /^all done$/m);
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});

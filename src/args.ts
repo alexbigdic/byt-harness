@@ -50,6 +50,7 @@ Options:
       --no-session         Do not persist this run
       --replay <file>      Replay a JSONL trace without calling a model
       --json               Machine-readable JSON result (implies print mode)
+      --jsonl              One JSON event per line, plus a final summary (implies print mode)
       --no-sandbox         Disable the OS command sandbox (dangerous)
       --no-auto-learn      Disable post-run skill learning
       --allow-workspace-hooks  Trust .byt/hooks.json in the workspace
@@ -85,6 +86,7 @@ export interface RunArgs {
   noSession: boolean;
   contextWindow?: number;
   json: boolean;
+  jsonl: boolean;
   tui: boolean;
   plugins: string[];
   lsp: string[];
@@ -119,6 +121,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let contextWindow: number | undefined;
   let replay: string | undefined;
   let json = false;
+  let jsonl = false;
   let tui = false;
   const plugins: string[] = [];
   const lsp: string[] = [];
@@ -322,6 +325,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--json":
         json = true;
         break;
+      case "--jsonl":
+        jsonl = true;
+        print = true;
+        break;
       case "--no-sandbox":
         noSandbox = true;
         break;
@@ -370,6 +377,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (noSession && (resume !== undefined || continueSession)) {
     return { kind: "error", message: "--no-session cannot be combined with --resume or --continue" };
   }
+  if (json && jsonl) {
+    return { kind: "error", message: "--json cannot be combined with --jsonl" };
+  }
+  if (jsonl && replay !== undefined) {
+    return { kind: "error", message: "--jsonl cannot be combined with --replay" };
+  }
   if (tui && (print || json)) {
     return { kind: "error", message: "--tui cannot be combined with --print or --json" };
   }
@@ -401,6 +414,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     noSession,
     contextWindow,
     json,
+    jsonl,
     tui,
     plugins,
     lsp,

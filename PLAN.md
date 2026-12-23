@@ -567,3 +567,8 @@ PLAN.md
   新增 6 个测试（共 328 个）。
 - [x] M13.114 文档检查修正 —— 2026-12-23：`byt hooks` 已实现但未出现在 `--help`，
   被文档一致性测试捕获；补上帮助条目（328 个测试全绿）。
+- [x] M13.115 JSONL 事件流 —— 2026-12-23：`--jsonl`（隐含 print 模式，与 `--json`、
+  `--replay` 互斥）逐行输出 `start`、各 agent 事件（error/done 做精简）、最后 `summary`
+  （ok/session/turns/usage/cost/error），不混入原始文本。集成测试用 mock server 覆盖工具调用与
+  usage，并断言每行都是 JSON；真实模型验证输出序列 `start|turn|text_delta=Hi|usage|done|summary`。
+  新增 1 个测试（共 329 个）。

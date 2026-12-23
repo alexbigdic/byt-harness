@@ -205,6 +205,11 @@ async function main(argv: string[]): Promise<number> {
   const artifactDir =
     sessionStore && sessionId ? join(sessionStore.dir(sessionId), "artifacts") : undefined;
   const jsonMode = parsed.json;
+  const jsonlMode = parsed.jsonl;
+  const quietMode = jsonMode || jsonlMode;
+  const writeJsonl = (value: Record<string, unknown>): void => {
+    process.stdout.write(`${JSON.stringify(value)}\n`);
+  };
   const memory = MemoryStore.fromEnvironment();
   const checkpoints = new CheckpointStore();
   let userImages;
@@ -223,7 +228,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  const interactive = !parsed.print && !jsonMode && process.stdin.isTTY === true;
+  const interactive = !parsed.print && !quietMode && process.stdin.isTTY === true;
   const mode = parsed.permissionMode ?? "ask";
   const provider = createProvider({
     kind: config.provider,
@@ -435,6 +440,14 @@ async function main(argv: string[]): Promise<number> {
   let jsonUsage: Usage | null = null;
   let jsonTurns = 0;
   let jsonError: string | null = null;
+  if (jsonlMode) {
+    writeJsonl({
+      type: "start",
+      session: sessionId ?? null,
+      model: config.model,
+      workspace: workspace.root,
+    });
+  }
   try {
     for await (const event of runAgent({
       provider,
@@ -465,10 +478,19 @@ async function main(argv: string[]): Promise<number> {
         : undefined,
       runSubagent,
     })) {
+      if (jsonlMode) {
+        if (event.type === "error") {
+          writeJsonl({ type: "error", message: event.error.message, name: event.error.name });
+        } else if (event.type === "done") {
+          writeJsonl({ type: "done", session: sessionId ?? null });
+        } else {
+          writeJsonl(event as unknown as Record<string, unknown>);
+        }
+      }
       switch (event.type) {
         case "text_delta":
           jsonText += event.text;
-          if (!jsonMode) {
+          if (!quietMode) {
             process.stdout.write(event.text);
             wroteText = true;
             endsWithNewline = event.text.endsWith("\n");
@@ -540,7 +562,17 @@ async function main(argv: string[]): Promise<number> {
         process.stderr.write(`byt: could not update session: ${messageOf(error)}\n`);
       }
     }
-    if (jsonMode) {
+    if (jsonlMode) {
+      writeJsonl({
+        type: "summary",
+        ok: code === 0,
+        session: sessionId ?? null,
+        turns: jsonTurns,
+        usage: jsonUsage,
+        cost: costOf(jsonUsage, config.model, config.pricing) ?? null,
+        error: jsonError,
+      });
+    } else if (jsonMode) {
       process.stdout.write(
         `${JSON.stringify({
           ok: code === 0,

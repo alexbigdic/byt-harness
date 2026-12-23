@@ -57,7 +57,7 @@ workspace are refused, and up to 10 files / 100 KB are inlined per prompt.
 
 | Command | What it does |
 |---|---|
-| `byt [options] <prompt>` | One-shot run (`-p`/`--json` for scripting) |
+| `byt [options] <prompt>` | One-shot run (`-p` plain text, `--json` final result, `--jsonl` event stream) |
 | `byt` | Interactive chat when stdin is a TTY |
 | `byt --tui` | Full-screen terminal UI |
 | `byt serve` | Local HTTP API + web UI (`http://127.0.0.1:8787`) |
@@ -71,6 +71,17 @@ workspace are refused, and up to 10 files / 100 KB are inlined per prompt.
 | `byt commands` | List custom prompt commands |
 | `byt undo` | Revert the last file-changing tool call |
 | `byt doctor` / `byt init` | Diagnose the environment / write a config |
+
+### Scripting with `--jsonl`
+
+`--jsonl` prints one JSON object per line: a `start` record, every agent event
+(`text_delta`, `tool_start`, `tool_result`, `usage`, …), a `done` record and a final
+`summary` with `ok`, `session`, `turns`, `usage`, `cost` and `error`. It implies print mode
+and pairs well with `jq`:
+
+```bash
+byt --jsonl "fix the failing test" | jq -r 'select(.type=="text_delta") | .text'
+```
 
 ## Providers
 
@@ -202,7 +213,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 328 tests
+pnpm test          # 329 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；328 个测试全绿**
+当前进度：**39 个评测任务；329 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -41,7 +41,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 328 个测试
+pnpm test        # 329 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -362,7 +362,8 @@ pnpm byt --plugin ./my-tools.mjs "用自定义工具" # 加载插件（可重复
 `--plan` 只允许只读工具；写文件和命令会以 `plan mode` 原因拒绝。写工具审批时会显示行级 diff。
 `run_command` 带有保守 denylist（提权、磁盘格式化、下载后直接执行、递归删除绝对路径等）。
 `--json` 输出 `{"ok":true,"text":"...","session":"...","turns":2,"usage":{...},"error":null}`，
-适合 CI；它隐含非交互模式。`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
+适合 CI；`--jsonl` 则逐行输出事件流（start、text_delta、tool_*、usage、done、summary），
+便于用 `jq` 等工具消费；它隐含非交互模式。`--trace run.jsonl` 可记录完整事件流；无显式路径时，trace 写入当前会话目录。
 
 ### 命令沙箱
 
