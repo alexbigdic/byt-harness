@@ -29,7 +29,7 @@ test("every documented byt subcommand exists in --help", () => {
   }
   assert.ok(documented.size > 0, "no commands were found in the docs");
   const supported = new Set(
-    ["eval", "serve", "mcp-serve", "skills", "learn", "doctor", "init", "export", "sessions", "memory", "acp", "undo", "commands"],
+    ["eval", "serve", "mcp-serve", "skills", "learn", "doctor", "init", "export", "sessions", "memory", "acp", "undo", "commands", "hooks"],
   );
   for (const command of documented) {
     assert.ok(supported.has(command), `documented subcommand is not implemented: byt ${command}`);

@@ -4,6 +4,11 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.83.1] - 2026-12-23
+
+### Fixed
+- `byt hooks` is now listed in `--help` (caught by the documentation test).
+
 ## [0.83.0] - 2026-12-23
 
 ### Added
