@@ -4,6 +4,12 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.83.2] - 2026-12-23
+
+### Fixed
+- Version metadata matches the `v0.83.2` tag, and the documentation test's subcommand
+  allowlist includes `hooks`.
+
 ## [0.83.1] - 2026-12-23
 
 ### Fixed
