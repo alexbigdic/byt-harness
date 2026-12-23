@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
 import type { ImageInput } from "../providers/types.js";
+import { costOf, type PricingTable } from "../pricing.js";
 import { ApprovalBroker, writeSseEvent } from "./approvals.js";
 import { renderSessionMarkdown } from "../export.js";
 import { discoverCommands, expandCommand, matchCommand } from "../commands.js";
@@ -24,6 +25,8 @@ export interface BytServerOptions {
   defaultSession?: boolean;
   /** Require this bearer token for every /api/* request. */
   token?: string;
+  /** Per-model prices used to annotate usage events with a cost. */
+  pricing?: PricingTable;
   /** Enables the approval round-trip for gated tool calls. */
   broker?: ApprovalBroker;
 }
@@ -303,6 +306,13 @@ async function runStream(
     sendJson(response, 400, { error: messageOf(error) });
     return;
   }
+  const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+  if (requestedModel.length > 200) {
+    sendJson(response, 400, { error: "model name is too long" });
+    return;
+  }
+  const effectiveModel = requestedModel || options.harness.model;
+
   let effectivePrompt = prompt;
   try {
     const { commands } = await discoverCommands({ workspace: options.harness.workspace.root });
@@ -370,7 +380,7 @@ async function runStream(
   response.flushHeaders();
   writeEvent(response, "meta", {
     session: sessionId ?? null,
-    model: options.harness.model,
+    model: effectiveModel,
     workspace: options.harness.workspace.root,
   });
 
@@ -379,6 +389,7 @@ async function runStream(
     for await (const event of options.harness.stream(effectivePrompt, {
       sessionId,
       signal: controller.signal,
+      ...(requestedModel ? { model: requestedModel } : {}),
       ...(images.length > 0 ? { images } : {}),
     })) {
       if (response.writableEnded) break;
@@ -386,6 +397,11 @@ async function runStream(
         writeEvent(response, "done", { session: sessionId ?? null });
       } else if (event.type === "error") {
         writeEvent(response, "error", { message: event.error.message, name: event.error.name });
+      } else if (event.type === "usage") {
+        writeEvent(response, "usage", {
+          ...event,
+          cost: costOf(event.usage, effectiveModel, options.pricing) ?? null,
+        });
       } else {
         writeEvent(response, event.type, event);
       }

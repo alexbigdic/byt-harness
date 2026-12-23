@@ -4,6 +4,15 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-23
+
+### Added
+- Tool hooks: `preToolUse`/`postToolUse` shell commands from `~/.byt-harness/hooks.json`
+  (workspace `.byt/hooks.json` requires `--allow-workspace-hooks`), with a tool-name
+  matcher, tool/result environment variables, sandboxed execution and exit-code-2 blocking.
+- `byt hooks` to list configured hooks.
+- Web UI model override and cost display, and per-run `model` overrides on `/api/run`.
+
 ## [0.82.0] - 2026-12-22
 
 ### Added

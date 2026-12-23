@@ -380,3 +380,41 @@ test("checkpoints capturing a tool call can be undone", async () => {
     await storeDir.cleanup();
   }
 });
+
+test("hooks can block a tool call and observe its result", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    const { HookRunner } = await import("../hooks.js");
+    const hooks = new HookRunner(
+      {
+        warnings: [],
+        sources: [],
+        hooks: {
+          preToolUse: [
+            { matcher: "write_file", command: "echo blocked by policy >&2; exit 2" },
+          ],
+          postToolUse: [
+            { matcher: "read_file", command: 'printf "%s" "$BYT_TOOL_OK" > post-ok.txt' },
+          ],
+        },
+      },
+      { workspace: temp.root, signal: new AbortController().signal },
+    );
+    await writeFile(join(temp.root, "a.txt"), "hello\n");
+    const provider = new ScriptedProvider([
+      toolCallScript("write_file", JSON.stringify({ path: "a.txt", content: "changed" })),
+      toolCallScript("read_file", JSON.stringify({ path: "a.txt" }), "call_2"),
+      finalScript("done"),
+    ]);
+    const events = await collectEvents(runAgent(options(provider, temp.root, { hooks })));
+    const results = events.filter((event) => event.type === "tool_result");
+    assert.equal(results.length, 2);
+    assert.equal(results[0]!.ok, false);
+    assert.match(results[0]!.content, /blocked by preToolUse hook: blocked by policy/);
+    assert.equal(await readFile(join(temp.root, "a.txt"), "utf8"), "hello\n");
+    assert.equal(results[1]!.ok, true);
+    assert.equal(await readFile(join(temp.root, "post-ok.txt"), "utf8"), "1");
+  } finally {
+    await temp.cleanup();
+  }
+});

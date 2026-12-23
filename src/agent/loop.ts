@@ -5,6 +5,7 @@ import { estimateToolTokens } from "../context/tokens.js";
 import type { PermissionDecision, PermissionGate } from "../permissions.js";
 import type { ChatMessage, ImageInput, Provider, ToolCall, Usage } from "../providers/types.js";
 import type { LspServerCommand } from "../lsp/servers.js";
+import type { HookRunner } from "../hooks.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { Tool, ToolContext, TodoStore } from "../tools/types.js";
 import type { TraceSink } from "../trace.js";
@@ -44,6 +45,8 @@ export interface AgentRunOptions {
   checkpoints?: CheckpointStore;
   /** Language servers available to the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
+  /** preToolUse/postToolUse hooks around tool execution. */
+  hooks?: HookRunner;
   /** Directory for spilling oversized tool results so the model can page them. */
   artifactDir?: string;
 }
@@ -284,20 +287,51 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
 
     const results = new Map<string, { ok: boolean; content: string }>();
     const runOne = async (entry: PreparedCall & { input: unknown; tool: Tool }): Promise<void> => {
+      const name = entry.call.function.name;
       const checkpoint = options.checkpoints && !entry.tool.readOnly
         ? await options.checkpoints.begin(`${entry.tool.name} ${entry.call.id}`, options.workspace.root).catch(() => undefined)
         : undefined;
+
+      if (options.hooks) {
+        const pre = await options.hooks.run("preToolUse", {
+          tool: name,
+          input: entry.input,
+          callId: entry.call.id,
+        });
+        options.trace?.write({ type: "hook", event: "preToolUse", tool: name, blocked: pre.blocked, results: pre.results });
+        if (pre.blocked) {
+          results.set(entry.call.id, {
+            ok: false,
+            content: `Error: blocked by preToolUse hook: ${pre.reason ?? "no reason given"}`,
+          });
+          await checkpoint?.commit().catch(() => undefined);
+          return;
+        }
+      }
+
+      let outcome: { ok: boolean; content: string };
       try {
         const content = await options.registry.execute(
-          entry.call.function.name,
+          name,
           entry.input,
           checkpoint ? { ...context, checkpoint } : context,
         );
-        results.set(entry.call.id, { ok: true, content });
+        outcome = { ok: true, content };
       } catch (error) {
-        results.set(entry.call.id, { ok: false, content: `Error: ${errorText(error)}` });
+        outcome = { ok: false, content: `Error: ${errorText(error)}` };
       } finally {
         await checkpoint?.commit().catch(() => undefined);
+      }
+      results.set(entry.call.id, outcome);
+
+      if (options.hooks) {
+        const post = await options.hooks.run("postToolUse", {
+          tool: name,
+          input: entry.input,
+          callId: entry.call.id,
+          result: outcome,
+        });
+        options.trace?.write({ type: "hook", event: "postToolUse", tool: name, blocked: post.blocked, results: post.results });
       }
     };
 

@@ -19,6 +19,7 @@ import { ToolRegistry } from "./tools/registry.js";
 import type { SubagentRequest, SubagentResult, Tool } from "./tools/types.js";
 import type { LspServerCommand } from "./lsp/servers.js";
 import { autoLearnSkills, type AutoLearnOutcome } from "./skills-autolearn.js";
+import type { HookRunner } from "./hooks.js";
 import type { CheckpointStore } from "./checkpoints.js";
 import type { MemoryStore } from "./memory/store.js";
 import { Workspace } from "./workspace.js";
@@ -49,6 +50,8 @@ export interface HarnessOptions {
   checkpoints?: CheckpointStore;
   /** Language servers by file extension for the lsp tool. */
   lspServers?: Record<string, LspServerCommand>;
+  /** preToolUse/postToolUse hooks. */
+  hooks?: HookRunner;
   /** Post-run skill learning. Enabled by default at threshold 0.7. */
   skillAutoLearn?: { enabled?: boolean; threshold?: number };
   /** Optional directory for spilling oversized tool results. */
@@ -63,6 +66,8 @@ export interface HarnessRunOptions {
   signal?: AbortSignal;
   maxTurns?: number;
   maxTotalTokens?: number;
+  /** Use a different model for this run only. */
+  model?: string;
   onEvent?: (event: AgentEvent) => void | Promise<void>;
   onMessage?: (message: ChatMessage) => void | Promise<void>;
 }
@@ -90,6 +95,7 @@ export class Harness {
   readonly systemPrompt: string;
   readonly sessionStore: SessionStore | null;
   readonly lspServers?: Record<string, LspServerCommand>;
+  readonly hooks?: HookRunner;
   private readonly autoLearn?: { threshold: number };
   readonly artifactDir?: string;
   readonly contextWindow: number;
@@ -122,6 +128,7 @@ export class Harness {
         : new PermissionGate(options.permission ?? { mode: "read-only" });
     this.sessionStore = options.sessionStore ?? null;
     this.lspServers = options.lspServers;
+    this.hooks = options.hooks;
     const autoLearn = options.skillAutoLearn;
     this.autoLearn =
       autoLearn?.enabled === false
@@ -252,7 +259,7 @@ export class Harness {
 
     for await (const event of runAgent({
       provider: this.provider,
-      model: this.model,
+      model: options.model?.trim() || this.model,
       systemPrompt: this.systemPrompt,
       userMessage: prompt,
       userImages: options.images,
@@ -265,6 +272,7 @@ export class Harness {
       temperature: this.temperature,
       signal,
       trace: this.trace,
+      hooks: this.hooks,
       history,
       contextWindow: this.contextWindow,
       onMessage,

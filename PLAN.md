@@ -558,3 +558,10 @@ PLAN.md
   展开自定义命令（`/name args`）与 `@file` 引用，与 one-shot/chat/TUI 一致；展开失败返回
   400。HTTP 测试断言请求消息，并用真实模型经 Web 服务验证 `/summarize @notes.md`
   正确摘要并提到首个标题。新增 1 个测试（共 322 个）。
+- [x] M13.113 工具钩子与 Web 模型/费用 —— 2026-12-23：新增 `src/hooks.ts`
+  （全局 `~/.byt-harness/hooks.json`，工作区 `.byt/hooks.json` 需 `--allow-workspace-hooks`；
+  matcher glob；环境变量传工具名/输入/结果；沙箱内执行；preToolUse 退出码 2 阻止调用；
+  10s 默认超时）与 `byt hooks`；`runAgent`/`Harness` 接入。Web：`/api/run` 接受 `model`
+  覆盖，`usage` 事件附带 `cost`，Web UI 可点击模型名切换（sessionStorage）并显示累计费用。
+  用真实模型验证钩子阻止写入且 post 钩子收到结果，Web SSE 验证 model 覆盖与 cost 计算；
+  新增 6 个测试（共 328 个）。

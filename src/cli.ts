@@ -49,6 +49,8 @@ import { discoverCommands, expandCommand, matchCommand } from "./commands.js";
 import { autoLearnSkills } from "./skills-autolearn.js";
 import { expandMentions } from "./mentions.js";
 import { CheckpointStore } from "./checkpoints.js";
+import { HookRunner, loadHooks } from "./hooks.js";
+import { hooksMain } from "./hooks-cli.js";
 import { parseLspServers } from "./lsp/servers.js";
 import { readVersion } from "./version.js";
 
@@ -63,6 +65,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "memory") return memoryMain(argv.slice(1));
   if (argv[0] === "acp") return acpMain(argv.slice(1));
   if (argv[0] === "undo") return undoMain(argv.slice(1));
+  if (argv[0] === "hooks") return hooksMain(argv.slice(1));
   if (argv[0] === "commands") return commandsMain(argv.slice(1));
   if (argv[0] === "export") return exportMain(argv.slice(1));
   if (argv[0] === "sessions") return sessionsMain(argv.slice(1));
@@ -258,6 +261,18 @@ async function main(argv: string[]): Promise<number> {
   } = { controller: new AbortController() };
   const controller = new AbortController();
   approvalState.controller = controller;
+  const loadedHooks = await loadHooks({
+    workspace: workspace.root,
+    allowWorkspaceHooks: parsed.allowWorkspaceHooks,
+  });
+  for (const warning of loadedHooks.warnings) {
+    if (!parsed.json) process.stderr.write(`byt: hook warning: ${warning}\n`);
+  }
+  const hooks = new HookRunner(loadedHooks, {
+    workspace: workspace.root,
+    signal: controller.signal,
+    ...(sessionId ? { sessionId } : {}),
+  });
   const gate = new PermissionGate({
     mode,
     allowPatterns: parsed.allow,
@@ -303,6 +318,7 @@ async function main(argv: string[]): Promise<number> {
       systemPrompt,
       sessionStore: sessionStore ?? null,
       lspServers,
+      hooks,
       skillAutoLearn: autoLearn,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       maxTurns: parsed.maxTurns,
@@ -343,6 +359,7 @@ async function main(argv: string[]): Promise<number> {
       systemPrompt,
       sessionStore: sessionStore ?? null,
       lspServers,
+      hooks,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       maxTurns: parsed.maxTurns,
       maxTokens: config.maxTokens,
@@ -437,6 +454,7 @@ async function main(argv: string[]): Promise<number> {
       history,
       artifactDir,
       lspServers,
+      hooks,
       contextWindow: parsed.contextWindow ?? config.contextWindow,
       memory,
       checkpoints,

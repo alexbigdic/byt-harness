@@ -42,7 +42,7 @@ export function runShell(
   cwd: string,
   timeoutMs: number,
   signal: AbortSignal,
-  options: SandboxOptions = {},
+  options: SandboxOptions & { env?: Record<string, string> } = {},
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (signal.aborted) {
@@ -58,7 +58,7 @@ export function runShell(
     const child = spawn(sandbox.command, sandbox.args, {
       cwd,
       shell: false,
-      env,
+      env: options.env ? { ...env, ...options.env } : env,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });

@@ -54,6 +54,8 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .approval .row{gap:6px}
 .approval button.danger{border-color:#e5484d;color:#ff8b8f}
 .menu{display:none}
+#model{cursor:pointer;text-decoration:underline dotted}
+#model:hover{color:var(--text)}
 .side-title{flex:0 0 auto;margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 #skills{flex:0 1 auto;max-height:38%;min-height:0;overflow:auto}
 #skills li{display:flex;align-items:center;gap:4px;cursor:default}
@@ -91,7 +93,9 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let session = new URLSearchParams(location.search).get('session') || null, controller = null, tokens = {in:0,out:0};
+let session = new URLSearchParams(location.search).get('session') || null, controller = null, tokens = {in:0,out:0,cost:0};
+let modelOverride = sessionStorage.getItem('byt_model') || '';
+let defaultModel = '';
 let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
 const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -240,8 +244,19 @@ function imageThumb(src, alt) {
   if (stick) out.scrollTop = out.scrollHeight;
 }
 function setStatus(text) { $('status').textContent = text || ''; }
-function setTokens() { $('tokens').textContent = tokens.in || tokens.out ? '· ' + tokens.in + ' in / ' + tokens.out + ' out' : ''; }
-function resetTokens() { tokens = {in:0,out:0}; setTokens(); }
+function money(value) {
+  if (!value) return '';
+  if (value < 0.0001) return '<$0.0001';
+  return value < 1 ? '$' + value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '$' + value.toFixed(2);
+}
+function setTokens() {
+  const cost = money(tokens.cost);
+  $('tokens').textContent = tokens.in || tokens.out
+    ? '· ' + tokens.in + ' in / ' + tokens.out + ' out' + (cost ? ' · ' + cost : '')
+    : '';
+}
+function showModel(name) { $('model').textContent = name + (modelOverride && modelOverride !== name ? ' (override)' : ''); }
+function resetTokens() { tokens = {in:0,out:0,cost:0}; setTokens(); }
 function shortTitle(t) { t = String(t || 'untitled'); return t.length > 42 ? t.slice(0, 41) + '…' : t; }
 function when(ts) { if (!ts) return ''; const d = new Date(ts); if (isNaN(d)) return ''; const diff = Date.now() - d.getTime(); if (diff < 60000) return 'now'; if (diff < 3600000) return Math.floor(diff/60000) + 'm'; if (diff < 86400000) return Math.floor(diff/3600000) + 'h'; return Math.floor(diff/86400000) + 'd'; }
 function shortId(id) { const i = id.indexOf('-'); return i === -1 ? id : id.slice(i + 1); }
@@ -252,7 +267,9 @@ function rememberSession(id) {
 }
 async function health() {
   const r = await apiFetch('/api/health'); const h = await r.json();
-  $('model').textContent = h.model; $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
+  defaultModel = h.model;
+  showModel(modelOverride || h.model);
+  $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
 }
 async function skills() {
   const r = await apiFetch('/api/skills'); if (!r.ok) return;
@@ -417,10 +434,10 @@ function handleChunk(chunk) {
   else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
   else if (event === 'tool_decision' && value.decision && !value.decision.allowed) line('\\n✗ ' + value.name + ': ' + (value.decision.reason || 'denied') + '\\n');
-  else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; setTokens(); }
+  else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; tokens.cost += value.cost || 0; setTokens(); }
   else if (event === 'approval') showApproval(value);
   else if (event === 'context_compact') line('\\n[context compacted ' + value.beforeTokens + ' → ' + value.afterTokens + ' tokens]\\n');
-  else if (event === 'meta' && value.session) { rememberSession(value.session); sessions(); }
+  else if (event === 'meta') { if (value.session) rememberSession(value.session); if (value.model) showModel(value.model); sessions(); }
   else if (event === 'error') line('\\nError: ' + (value.message || 'unknown') + '\\n');
   else if (event === 'done') { line('\\n'); setStatus('done'); sessions(); }
 }
@@ -437,7 +454,7 @@ async function send() {
   setStatus(activeId ? 'continuing ' + shortId(activeId) : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
   controller = new AbortController();
   try {
-    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId,...(images.length?{images}:{})})});
+    const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId,...(images.length?{images}:{}),...(modelOverride?{model:modelOverride}:{})})});
     if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
     const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     while (true) {
@@ -465,6 +482,14 @@ composer.addEventListener('drop', (e) => {
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
 $('menu').onclick = () => document.querySelector('aside').classList.toggle('open');
+$('model').onclick = () => {
+  const entered = prompt('Model name (empty = server default ' + defaultModel + ')', modelOverride);
+  if (entered === null) return;
+  modelOverride = entered.trim();
+  if (modelOverride) sessionStorage.setItem('byt_model', modelOverride);
+  else sessionStorage.removeItem('byt_model');
+  showModel(modelOverride || defaultModel);
+};
 $('export').onclick = () => {
   if (!session) { setStatus('no session to export'); return; }
   const url = '/api/sessions/' + encodeURIComponent(session) + '/export';

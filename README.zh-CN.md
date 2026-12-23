@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；322 个测试全绿**
+当前进度：**39 个评测任务；328 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -41,7 +41,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 322 个测试
+pnpm test        # 328 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -410,6 +410,24 @@ Review $1 for bugs and report file names and line numbers.
 byt commands                 # 列出可用命令
 byt "/review src/a.ts"        # 直接调用
 ```
+
+## 钩子（hooks）
+
+可以在工具调用前后运行 shell 命令。配置写在 `~/.byt-harness/hooks.json`；工作区的
+`.byt/hooks.json` 只有在加 `--allow-workspace-hooks` 时才会被信任：
+
+```json
+{
+  "preToolUse":  [{ "matcher": "run_command", "command": "check-command.sh" }],
+  "postToolUse": [{ "matcher": "write_*", "command": "format-changed.sh" }]
+}
+```
+
+`matcher` 是工具名的 glob（`*`、`write_*`、`a?c`）。钩子进程会拿到
+`BYT_HOOK_EVENT`、`BYT_TOOL_NAME`、`BYT_TOOL_INPUT`、`BYT_TOOL_RESULT`（仅 post）、
+`BYT_TOOL_OK`、`BYT_WORKSPACE`、`BYT_SESSION_ID`，并在命令沙箱内执行。
+`preToolUse` 钩子以退出码 2 结束时该工具调用会被阻止；其他非零退出码只记录日志。
+`byt hooks` 可查看当前配置。
 
 ## 技能
 

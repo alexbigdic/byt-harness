@@ -51,6 +51,7 @@ Options:
       --json               Machine-readable JSON result (implies print mode)
       --no-sandbox         Disable the OS command sandbox (dangerous)
       --no-auto-learn      Disable post-run skill learning
+      --allow-workspace-hooks  Trust .byt/hooks.json in the workspace
   -p, --print              Print mode (no interactive chrome, no prompts)
       --tui                Full-screen terminal UI (TTY)
   -h, --help               Show this help
@@ -90,6 +91,7 @@ export interface RunArgs {
   mcpConfig?: string;
   noSandbox: boolean;
   noAutoLearn: boolean;
+  allowWorkspaceHooks: boolean;
 }
 
 export type ParsedArgs =
@@ -123,6 +125,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let mcpConfig: string | undefined;
   let noSandbox = false;
   let noAutoLearn = false;
+  let allowWorkspaceHooks = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -324,6 +327,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       case "--no-auto-learn":
         noAutoLearn = true;
         break;
+      case "--allow-workspace-hooks":
+        allowWorkspaceHooks = true;
+        break;
       case "--plugin": {
         const value = takeValue();
         if (value === null) return { kind: "error", message: `Missing value for ${flag}` };
@@ -401,5 +407,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     mcpConfig,
     noSandbox,
     noAutoLearn,
+    allowWorkspaceHooks,
   };
 }

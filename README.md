@@ -113,6 +113,25 @@ Modes: `read-only`, `plan`, `ask` (default), `allowlist`, `yolo`.
   are refused, and the harness API key is not passed to child processes.
 - `byt serve --ask` routes each approval to the browser; `--token` protects the API.
 
+## Hooks
+
+Shell commands can run before and after tool calls. Configure them in
+`~/.byt-harness/hooks.json`; workspace `.byt/hooks.json` is only trusted with
+`--allow-workspace-hooks`:
+
+```json
+{
+  "preToolUse":  [{ "matcher": "run_command", "command": "check-command.sh" }],
+  "postToolUse": [{ "matcher": "write_*", "command": "format-changed.sh" }]
+}
+```
+
+Matchers are globs over tool names (`*`, `write_*`, `a?c`). Hooks receive
+`BYT_HOOK_EVENT`, `BYT_TOOL_NAME`, `BYT_TOOL_INPUT`, `BYT_TOOL_RESULT` (post only),
+`BYT_TOOL_OK`, `BYT_WORKSPACE` and `BYT_SESSION_ID`, and run inside the command sandbox.
+A `preToolUse` hook exiting with code 2 blocks the call; other non-zero codes only log.
+`byt hooks` lists what is configured.
+
 ## Sessions, undo and export
 
 ```bash
@@ -183,7 +202,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 322 tests
+pnpm test          # 328 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

@@ -655,3 +655,60 @@ test("HTTP run expands custom commands and @file mentions", async () => {
     await workspace.cleanup();
   }
 });
+
+test("HTTP run accepts a model override and annotates usage with cost", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const provider = new ScriptedProvider([
+      [
+        { type: "text_delta", text: "ok" },
+        { type: "usage", usage: { promptTokens: 1_000_000, completionTokens: 0, totalTokens: 1_000_000 } },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const harness = new Harness({
+      provider,
+      model: "default-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: null,
+    });
+    const server = createBytServer({
+      harness,
+      sessionStore: null,
+      pricing: { "override-model": { input: 3, output: 15 } },
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const response = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "hi", model: "override-model" }),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.equal(provider.requests[0]!.model, "override-model");
+    const meta = body.split("\n").find((line) => line.startsWith("data: ") && line.includes('"model"'));
+    assert.match(meta ?? "", /"model":"override-model"/);
+    const usage = body.split("\n").find((line) => line.startsWith("data: ") && line.includes('"totalTokens"'));
+    assert.match(usage ?? "", /"cost":3\b/);
+
+    const fallback = await fetch(`${base}/api/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "hi" }),
+    });
+    assert.equal(fallback.status, 200);
+    await fallback.text();
+    assert.equal(provider.requests[1]!.model, "default-model");
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+  }
+});

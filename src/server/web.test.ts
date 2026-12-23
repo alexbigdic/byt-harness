@@ -85,3 +85,12 @@ test("web UI has a mobile session drawer", () => {
   assert.match(WEB_UI, /aside\.open\{transform:none/);
   assert.match(WEB_UI, /classList\.toggle\('open'\)/);
 });
+
+test("web UI can override the model and shows cost", () => {
+  assert.match(WEB_UI, /id="model"/);
+  assert.match(WEB_UI, /modelOverride/);
+  assert.match(WEB_UI, /byt_model/);
+  assert.match(WEB_UI, /model:modelOverride/);
+  assert.match(WEB_UI, /tokens\.cost \+= value\.cost/);
+  assert.match(WEB_UI, /function money\(value\)/);
+});

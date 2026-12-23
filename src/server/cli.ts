@@ -12,6 +12,7 @@ import { parseLspServers } from "../lsp/servers.js";
 import { discoverSkills } from "../skills.js";
 import { Workspace, WorkspaceError } from "../workspace.js";
 import { createBytServer } from "./app.js";
+import { HookRunner, loadHooks } from "../hooks.js";
 import { ApprovalBroker } from "./approvals.js";
 
 export const SERVE_HELP = `byt serve — local HTTP API + web UI
@@ -207,6 +208,8 @@ export async function serveMain(argv: string[]): Promise<number> {
     throw error;
   }
 
+  const loadedHooks = await loadHooks({ workspace: workspace.root });
+  for (const warning of loadedHooks.warnings) process.stderr.write(`byt serve: hook warning: ${warning}\n`);
   const sessionStore = noSession ? null : new SessionStore();
   const discoveredSkills = await discoverSkills({ workspace: workspace.root });
   for (const warning of discoveredSkills.warnings) {
@@ -249,6 +252,7 @@ export async function serveMain(argv: string[]): Promise<number> {
     }),
     sessionStore,
     lspServers,
+    hooks: new HookRunner(loadedHooks, { workspace: workspace.root }),
     skillAutoLearn: {
       enabled: config.skillAutoLearn !== false,
       threshold: config.skillAutoApproveThreshold ?? 0.7,
@@ -259,7 +263,7 @@ export async function serveMain(argv: string[]): Promise<number> {
     temperature: config.temperature,
   });
   const broker = approvals ? new ApprovalBroker() : undefined;
-  const server = createBytServer({ harness, sessionStore, token, broker });
+  const server = createBytServer({ harness, sessionStore, token, broker, pricing: config.pricing });
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
