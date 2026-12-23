@@ -21,6 +21,7 @@ Usage:
   byt acp [options]                 Agent Client Protocol server (stdio)
   byt undo [options]                Revert the last file-changing tool call
   byt commands [-C <dir>] [--json]   List custom prompt commands
+  byt hooks [list] [-C <dir>] [--json] Inspect tool hooks
 
 Options:
   -m, --model <name>       Model name (default: gpt-4o-mini)
