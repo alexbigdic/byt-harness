@@ -49,6 +49,17 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .md blockquote{border-left:3px solid var(--line);margin:.25em 0;padding-left:8px;color:var(--muted)}
 .md a{color:var(--accent)}
 .md hr{border:0;border-top:1px solid var(--line);margin:.5em 0}
+.tool{margin:8px 0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#0d1015;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.tool-head{padding:5px 8px;background:#141821;color:var(--muted)}.tool-head span{color:var(--text)}
+pre.diff{margin:0;padding:6px 0;font:inherit;white-space:pre;overflow:auto;max-height:360px;color:var(--muted)}
+pre.diff .dline{display:block;padding:0 8px;min-height:1.5em}
+pre.diff .dline.add{color:#8ee6b0;background:rgba(46,160,67,.14)}
+pre.diff .dline.del{color:#ff9b9f;background:rgba(229,72,77,.14)}
+pre.diff .dline.hunk{color:#8ab4ff}
+pre.diff .dline.meta{color:#b8c0cf}
+.approval-title{font-weight:600;color:#f0c86a}
+.approval-body{max-height:280px;overflow:auto;background:#0d1015;border:1px solid var(--line);border-radius:6px;padding:6px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap}
+.approval-body pre.diff{padding:0;border:0;background:none}
 #status{color:var(--muted);font-size:12px;min-height:18px}.hint{color:var(--muted);font-size:11px}.composer{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}.approval{border:1px solid #d4a72c;border-radius:8px;padding:8px;background:#241f12;display:flex;flex-direction:column;gap:6px;font-size:12px}
 .approval.hidden{display:none}
 .approval .row{gap:6px}
@@ -140,6 +151,103 @@ async function apiFetch(url, options = {}) {
 }
 function escapeHtml(value) {
   return String(value).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+}
+function toolSummary(name, input) {
+  const r = input && typeof input === 'object' ? input : {};
+  const path = typeof r.path === 'string' ? r.path : '';
+  if (name === 'run_command') return '$ ' + String(r.command == null ? '' : r.command);
+  if (name === 'read_file') return path + (r.offset ? ':' + r.offset : '') + (r.limit ? '+' + r.limit : '');
+  if (name === 'write_file' || name === 'edit_file') return path;
+  if (name === 'list_dir') return path || '.';
+  if (name === 'glob') return String(r.pattern == null ? '' : r.pattern);
+  if (name === 'grep') return String(r.pattern == null ? '' : r.pattern) + ' ' + (path || '.');
+  if (name === 'todo_write') return '';
+  if (name === 'subagent') return String(r.description == null ? '' : r.description);
+  let text = '';
+  try { text = JSON.stringify(input == null ? {} : input); } catch { text = String(input); }
+  return text.length > 160 ? text.slice(0, 159) + '…' : text;
+}
+function diffFromInput(name, input) {
+  const r = input && typeof input === 'object' ? input : {};
+  if (name === 'write_file') {
+    const content = String(r.content == null ? '' : r.content).split('\\r\\n').join('\\n');
+    return content.split('\\n').map((text) => ({kind: 'add', text: '+' + text}));
+  }
+  if (name !== 'edit_file') return null;
+  let edits = r.edits;
+  if (typeof edits === 'string') { try { edits = JSON.parse(edits); } catch { edits = []; } }
+  if (!Array.isArray(edits)) {
+    edits = typeof r.old_string === 'string' && typeof r.new_string === 'string'
+      ? [{old_string: r.old_string, new_string: r.new_string}]
+      : [];
+  }
+  if (!edits.length) return null;
+  const lines = [];
+  edits.forEach((edit, index) => {
+    if (index) lines.push({kind: 'meta', text: '@@ edit ' + (index + 1) + ' @@'});
+    const oldText = String(edit && edit.old_string != null ? edit.old_string : '').split('\\r\\n').join('\\n');
+    const newText = String(edit && edit.new_string != null ? edit.new_string : '').split('\\r\\n').join('\\n');
+    const oldLines = oldText.split('\\n');
+    const newLines = newText.split('\\n');
+    let start = 0;
+    while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start += 1;
+    let oldEnd = oldLines.length;
+    let newEnd = newLines.length;
+    while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    for (let i = 0; i < start; i += 1) lines.push({kind: 'context', text: ' ' + oldLines[i]});
+    for (let i = start; i < oldEnd; i += 1) lines.push({kind: 'del', text: '-' + oldLines[i]});
+    for (let i = start; i < newEnd; i += 1) lines.push({kind: 'add', text: '+' + newLines[i]});
+    for (let i = oldEnd; i < oldLines.length; i += 1) lines.push({kind: 'context', text: ' ' + oldLines[i]});
+  });
+  return lines;
+}
+function renderDiffLines(lines, max) {
+  const limit = max || 80;
+  let html = '<pre class="diff">';
+  for (const item of lines.slice(0, limit)) {
+    const cls = item.kind === 'add' ? ' add' : item.kind === 'del' ? ' del' : item.kind === 'hunk' ? ' hunk' : item.kind === 'meta' ? ' meta' : '';
+    html += '<span class="dline' + cls + '">' + escapeHtml(item.text) + '</span>';
+  }
+  if (lines.length > limit) {
+    html += '<span class="dline meta">… +' + (lines.length - limit) + ' more lines</span>';
+  }
+  return html + '</pre>';
+}
+function summaryDiffLines(summary) {
+  const raw = String(summary || '').split('\\r\\n').join('\\n').split('\\n');
+  if (!raw.some((line) => line.startsWith('+') || line.startsWith('-'))) return null;
+  return raw.map((text, index) => {
+    if (index === 0) return {kind: 'meta', text};
+    if (text.startsWith('+++ ') || text.startsWith('--- ')) return {kind: 'meta', text};
+    if (text.startsWith('@@')) return {kind: 'hunk', text};
+    if (text.startsWith('+')) return {kind: 'add', text};
+    if (text.startsWith('-')) return {kind: 'del', text};
+    return {kind: 'context', text};
+  });
+}
+function toolCallHtml(name, input) {
+  const head = '<div class="tool-head">→ ' + escapeHtml(name) + ' <span>' + escapeHtml(toolSummary(name, input)) + '</span></div>';
+  const lines = diffFromInput(name, input);
+  if (lines && lines.length) return '<div class="tool">' + head + renderDiffLines(lines) + '</div>';
+  return '<div class="tool">' + head + '</div>';
+}
+function appendToolCall(name, input) {
+  const stick = nearBottom();
+  const wrap = document.createElement('div');
+  wrap.innerHTML = toolCallHtml(name, input);
+  if (wrap.firstElementChild) out.appendChild(wrap.firstElementChild);
+  if (stick) out.scrollTop = out.scrollHeight;
+}
+function parseArgs(raw) {
+  try {
+    const value = JSON.parse(raw || '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
 }
 function linkify(escaped) {
   let out = ''; let rest = escaped;
@@ -381,7 +489,7 @@ async function openSession(id) {
           out.appendChild(block); out.appendChild(document.createTextNode('\\n'));
         }
         for (const call of m.tool_calls || []) {
-          line('→ ' + call.function.name + ' ' + call.function.arguments + '\\n');
+          appendToolCall(call.function.name, parseArgs(call.function.arguments));
         }
       } else if (m.role === 'tool' && m.content) {
         line((m.name ? '✓ ' + m.name : '✓ tool') + ': ' + String(m.content).slice(0, 1000) + '\\n\\n');
@@ -400,9 +508,16 @@ function showApproval(value) {
   const box = $('approval');
   box.textContent = '';
   box.classList.remove('hidden');
-  const text = document.createElement('div');
-  text.textContent = (value.tool || 'tool') + ': ' + (value.summary || '');
-  box.appendChild(text);
+  const title = document.createElement('div');
+  title.className = 'approval-title';
+  title.textContent = 'Approval needed · ' + (value.tool || 'tool');
+  box.appendChild(title);
+  const body = document.createElement('div');
+  body.className = 'approval-body';
+  const diff = summaryDiffLines(value.summary || '');
+  if (diff && diff.length) body.innerHTML = renderDiffLines(diff, 120);
+  else body.textContent = value.summary || '';
+  box.appendChild(body);
   const row = document.createElement('div');
   row.className = 'row';
   for (const [label, decision] of [['Allow', 'allow'], ['Always', 'always'], ['Deny', 'deny']]) {
@@ -431,7 +546,7 @@ function handleChunk(chunk) {
   if (event === 'text_delta') appendAssistant(value.text || '');
   else if (event !== 'ping') finishAssistant();
   if (event === 'text_delta') { /* streamed into the markdown block */ }
-  else if (event === 'tool_start') line('\\n→ ' + value.name + ' ' + JSON.stringify(value.input) + '\\n');
+  else if (event === 'tool_start') appendToolCall(value.name, value.input || {});
   else if (event === 'tool_result') line((value.ok ? '✓ ' : '✗ ') + value.name + ': ' + String(value.content || '').slice(0, 800) + '\\n');
   else if (event === 'tool_decision' && value.decision && !value.decision.allowed) line('\\n✗ ' + value.name + ': ' + (value.decision.reason || 'denied') + '\\n');
   else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; tokens.cost += value.cost || 0; setTokens(); }

@@ -94,3 +94,80 @@ test("web UI can override the model and shows cost", () => {
   assert.match(WEB_UI, /tokens\.cost \+= value\.cost/);
   assert.match(WEB_UI, /function money\(value\)/);
 });
+
+test("web UI renders tool edits as escaped, bounded diffs", () => {
+  const script = WEB_UI.match(/<script>([\s\S]*)<\/script>/)![1]!;
+  const start = script.indexOf("function escapeHtml");
+  const end = script.indexOf("function linkify");
+  assert.ok(start > 0 && end > start);
+  const factory = new Function(
+    `${script.slice(start, end)}; return { toolCallHtml, summaryDiffLines };`,
+  ) as () => {
+    toolCallHtml(name: string, input: unknown): string;
+    summaryDiffLines(summary: string): Array<{ kind: string; text: string }> | null;
+  };
+  const { toolCallHtml, summaryDiffLines } = factory();
+
+  const edit = toolCallHtml("edit_file", {
+    path: "src/a.ts",
+    old_string: "const a = 1 < 2;",
+    new_string: "const a = 3;",
+  });
+  assert.match(edit, /→ edit_file <span>src\/a\.ts<\/span>/);
+  assert.ok(edit.includes('<span class="dline del">-const a = 1 &lt; 2;</span>'));
+  assert.ok(edit.includes('<span class="dline add">+const a = 3;</span>'));
+  assert.ok(!edit.includes("1 < 2;"));
+
+  const batch = toolCallHtml("edit_file", {
+    path: "a.txt",
+    edits: JSON.stringify([
+      { old_string: "one", new_string: "two" },
+      { old_string: "x", new_string: "y" },
+    ]),
+  });
+  assert.ok(batch.includes("@@ edit 2 @@"));
+  assert.ok(batch.includes("+two"));
+  assert.ok(batch.includes("+y"));
+
+  const content = Array.from({ length: 85 }, (_, index) => `line ${index + 1}`).join("\n");
+  const write = toolCallHtml("write_file", { path: "big.txt", content });
+  assert.ok(write.includes("+line 1</span>"));
+  assert.ok(write.includes("+line 80</span>"));
+  assert.ok(!write.includes("+line 81</span>"));
+  assert.ok(write.includes("… +5 more lines"));
+
+  const contextual = toolCallHtml("edit_file", {
+    path: "a.txt",
+    old_string: "keep\nold",
+    new_string: "keep\nnew",
+  });
+  assert.ok(contextual.includes('<span class="dline"> keep</span>'));
+  assert.ok(!contextual.includes("-keep"));
+  assert.ok(!contextual.includes("+keep"));
+  assert.ok(contextual.includes('<span class="dline del">-old</span>'));
+  assert.ok(contextual.includes('<span class="dline add">+new</span>'));
+
+  const run = toolCallHtml("run_command", { command: "echo <hi>" });
+  assert.ok(run.includes("$ echo &lt;hi&gt;"));
+  assert.ok(!run.includes('pre class="diff"'));
+
+  const summary = summaryDiffLines(
+    "edit_file src/a.ts (1 match)\n--- src/a.ts (current)\n+++ src/a.ts (proposed)\n context\n-old\n+new\n[diff truncated]",
+  );
+  assert.deepEqual(
+    summary?.map((item) => item.kind),
+    ["meta", "meta", "meta", "context", "del", "add", "context"],
+  );
+  assert.equal(summaryDiffLines("edit_file a (no changes)"), null);
+  assert.equal(summaryDiffLines("run_command $ ls"), null);
+});
+
+test("web UI wires diff review into live runs, history and approvals", () => {
+  assert.match(WEB_UI, /function appendToolCall\(name, input\)/);
+  assert.match(WEB_UI, /event === 'tool_start'\) appendToolCall\(value\.name, value\.input \|\| \{\}\)/);
+  assert.match(WEB_UI, /appendToolCall\(call\.function\.name, parseArgs\(call\.function\.arguments\)\)/);
+  assert.match(WEB_UI, /const diff = summaryDiffLines\(value\.summary \|\| ''\)/);
+  assert.match(WEB_UI, /body\.innerHTML = renderDiffLines\(diff, 120\)/);
+  assert.match(WEB_UI, /pre\.diff \.dline\.add/);
+  assert.match(WEB_UI, /pre\.diff \.dline\.del/);
+});

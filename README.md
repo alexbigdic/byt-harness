@@ -15,7 +15,7 @@ server, and an embeddable TypeScript library.
 - **Safe by default**: permission modes, a workspace jail, an OS sandbox and a command denylist.
 - **Local-first**: sessions, memory, skills and checkpoints live on your machine.
 - **Model-agnostic**: any OpenAI-compatible endpoint, plus a native Anthropic adapter.
-- **Self-testing**: 39 evaluation tasks and 297 unit/integration tests.
+- **Self-testing**: 39 evaluation tasks and 331 unit/integration tests.
 
 ## Requirements
 
@@ -123,6 +123,8 @@ Modes: `read-only`, `plan`, `ask` (default), `allowlist`, `yolo`.
 - Dangerous commands (privilege escalation, disk formatting, download-and-execute, …)
   are refused, and the harness API key is not passed to child processes.
 - `byt serve --ask` routes each approval to the browser; `--token` protects the API.
+- The web UI renders `write_file`/`edit_file` calls as color-coded diffs in live runs,
+  loaded session history and approval prompts.
 
 ## Hooks
 
@@ -213,7 +215,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 329 tests
+pnpm test          # 331 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

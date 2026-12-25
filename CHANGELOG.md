@@ -4,6 +4,14 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-26
+
+### Added
+- Web UI diff review: `write_file` and `edit_file` tool calls render as color-coded
+  addition/removal diffs in live runs, loaded session history and the approval prompt.
+  Other tools show a compact summary instead of raw JSON arguments, and long
+  `write_file`/batch edit diffs are truncated for readability.
+
 ## [0.84.1] - 2026-12-23
 
 ### Fixed

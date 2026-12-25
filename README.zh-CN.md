@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；329 个测试全绿**
+当前进度：**39 个评测任务；331 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -20,7 +20,8 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
   `byt export`（Markdown）、trace/replay。
 - **安全**：权限模式（read-only/plan/ask/allowlist/yolo）、工作区 jail、命令 denylist、
   macOS seatbelt / Linux bwrap 沙箱。
-- **工程化**：35 个评测任务（可并行）、`byt doctor`、`byt init`、209 个测试。
+- **工程化**：39 个评测任务（可并行）、`byt doctor`、`byt init`、331 个测试。
+- **Web UI**：实时流、会话历史与审批框都会把 `write_file`/`edit_file` 渲染成带增删配色的 diff。
 
 ### 相对其他 agent 的亮点与不足
 
@@ -41,7 +42,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 329 个测试
+pnpm test        # 331 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
