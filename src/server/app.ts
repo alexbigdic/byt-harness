@@ -10,6 +10,7 @@ import { expandMentions } from "../mentions.js";
 import { approveDraft, listDrafts, readDraft, rejectDraft } from "../skills-drafts.js";
 import { discoverSkills } from "../skills.js";
 import { SessionNotFoundError, type SessionStore } from "../session/store.js";
+import { listWorkspaceFiles, rankFiles } from "../tui/files.js";
 import { WEB_UI } from "./web.js";
 
 export const MAX_RUN_IMAGES = 4;
@@ -33,11 +34,20 @@ export interface BytServerOptions {
 
 export function createBytServer(options: BytServerOptions): Server {
   const activeSessions = new Set<string>();
+  let filesCache: { root: string; at: number; files: string[] } | null = null;
+  const listFiles = async (): Promise<string[]> => {
+    const root = options.harness.workspace.root;
+    const now = Date.now();
+    if (filesCache && filesCache.root === root && now - filesCache.at < 1500) return filesCache.files;
+    const files = await listWorkspaceFiles(root, { limit: 5000 });
+    filesCache = { root, at: Date.now(), files };
+    return files;
+  };
   if (options.broker) {
     options.harness.gate.setApprover((request) => options.broker!.request(request));
   }
   return createHttpServer((request, response) => {
-    void handleRequest(request, response, options, activeSessions).catch((error) => {
+    void handleRequest(request, response, options, activeSessions, listFiles).catch((error) => {
       if (!response.headersSent) sendJson(response, 500, { error: messageOf(error) });
       else response.end();
     });
@@ -49,6 +59,7 @@ async function handleRequest(
   response: ServerResponse,
   options: BytServerOptions,
   activeSessions: Set<string>,
+  listFiles: () => Promise<string[]>,
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://localhost");
   const method = request.method ?? "GET";
@@ -77,6 +88,37 @@ async function handleRequest(
       workspace: options.harness.workspace.root,
       mode: options.harness.permissionMode,
       sessions: options.sessionStore !== null && options.sessionStore !== undefined,
+    });
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/mentions") {
+    const query = (url.searchParams.get("q") ?? "").trim();
+    if (query.length > 200) {
+      sendJson(response, 400, { error: "query is too long" });
+      return;
+    }
+    const rawLimit = url.searchParams.get("limit");
+    let limit = 10;
+    if (rawLimit !== null) {
+      if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 50) {
+        sendJson(response, 400, { error: "limit must be an integer from 1 to 50" });
+        return;
+      }
+      limit = Number(rawLimit);
+    }
+    const files = await listFiles();
+    sendJson(response, 200, { query, files: rankFiles(files, query, limit) });
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/commands") {
+    const discovered = await discoverCommands({ workspace: options.harness.workspace.root });
+    sendJson(response, 200, {
+      commands: discovered.commands.map(({ name, description, scope }) => ({
+        name,
+        description,
+        scope,
+      })),
+      warnings: discovered.warnings,
     });
     return;
   }

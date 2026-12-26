@@ -38,6 +38,12 @@ section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
 .row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
 button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
+.suggestions{display:flex;flex-direction:column;gap:2px;max-height:170px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px}
+.suggestions.hidden{display:none}
+.suggestions .suggestion{display:flex;align-items:center;width:100%;margin:0;padding:5px 8px;border:0;border-radius:5px;background:transparent;text-align:left;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text)}
+.suggestions .suggestion:hover,.suggestions .suggestion.active{background:#242a36}
+.suggestions .sname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggestions .sdesc{color:var(--muted);margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #previews{display:flex;flex-wrap:wrap;gap:8px}#previews:empty{display:none}
 #previews .thumb{position:relative}
 #previews img{height:64px;border:1px solid var(--line);border-radius:6px;display:block}
@@ -101,8 +107,9 @@ pre.diff .dline.meta{color:#b8c0cf}
 <div class="composer" id="composer">
 <div id="approval" class="approval hidden"></div>
 <div id="previews"></div>
-<textarea id="prompt" placeholder="Ask byt to inspect or change the workspace…"></textarea>
-<div class="hint">Enter 发送 · Shift+Enter 换行 · 可粘贴或拖拽图片</div>
+<div id="suggestions" class="suggestions hidden" role="listbox" aria-label="Suggestions"></div>
+<textarea id="prompt" placeholder="Ask byt to inspect or change the workspace… (@ files, / commands)"></textarea>
+<div class="hint">Enter 发送 · Shift+Enter 换行 · @ 文件 · / 命令 · 可粘贴或拖拽图片</div>
 <div class="row"><button id="attach" title="Attach images">📎</button><input id="files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
 </div>
 </section>
@@ -117,6 +124,9 @@ const out = $('output');
 const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 let pendingImages = [];
 let searchQuery = '', searchTimer = null, searchSeq = 0;
+let availableCommands = [];
+let suggestionItems = [], suggestionKind = null, suggestionIndex = 0;
+let suggestionStart = 0, suggestionEnd = 0, suggestionSeq = 0, suggestionTimer = null;
 function addFiles(files) {
   for (const file of files) {
     if (pendingImages.length >= MAX_IMAGES) { setStatus('at most ' + MAX_IMAGES + ' images'); break; }
@@ -157,6 +167,37 @@ async function apiFetch(url, options = {}) {
 }
 function escapeHtml(value) {
   return String(value).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+}
+function detectSuggestionContext(value, cursor) {
+  const text = String(value == null ? '' : value);
+  const position = Math.max(0, Math.min(Number(cursor) || 0, text.length));
+  let start = position;
+  while (start > 0 && !/\\s/.test(text[start - 1])) start -= 1;
+  if (text[start] === '@') {
+    const query = text.slice(start + 1, position);
+    if (!/\\s/.test(query)) return {kind: 'file', start, end: position, query};
+  }
+  if (text.startsWith('/')) {
+    const prefix = text.slice(0, position);
+    if (/^\\/[^\\s]*$/.test(prefix)) return {kind: 'command', start: 0, end: position, query: prefix.slice(1)};
+  }
+  return null;
+}
+function rankCommands(commands, query) {
+  const needle = String(query == null ? '' : query).toLowerCase();
+  return (Array.isArray(commands) ? commands : [])
+    .filter((command) => command && typeof command.name === 'string' && command.name.toLowerCase().startsWith(needle))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 8);
+}
+function suggestionReplacement(value, start, end, insert) {
+  const text = String(value == null ? '' : value);
+  const from = Math.max(0, Math.min(Number(start) || 0, text.length));
+  const to = Math.max(from, Math.min(Number(end) || from, text.length));
+  const after = text.slice(to);
+  const suffix = /^\\s/.test(after) ? '' : ' ';
+  const next = text.slice(0, from) + insert + suffix + after;
+  return {value: next, cursor: from + insert.length + suffix.length};
 }
 function toolSummary(name, input) {
   const r = input && typeof input === 'object' ? input : {};
@@ -485,6 +526,117 @@ function onSessionSearch(event) {
   if (!value) { searchSeq += 1; void sessions(); return; }
   searchTimer = setTimeout(() => { searchTimer = null; void sessions(); }, 180);
 }
+function hideSuggestions() {
+  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null; }
+  suggestionSeq += 1;
+  suggestionKind = null; suggestionItems = []; suggestionIndex = 0;
+  const box = $('suggestions');
+  if (box) { box.classList.add('hidden'); box.textContent = ''; }
+}
+function renderSuggestions() {
+  const box = $('suggestions');
+  box.textContent = '';
+  if (!suggestionKind || suggestionItems.length === 0) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  suggestionItems.forEach((item, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'suggestion' + (index === suggestionIndex ? ' active' : '');
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', index === suggestionIndex ? 'true' : 'false');
+    const name = document.createElement('span'); name.className = 'sname';
+    name.textContent = suggestionKind === 'file' ? '@' + item.path : '/' + item.name;
+    button.appendChild(name);
+    if (suggestionKind === 'command' && item.description) {
+      const desc = document.createElement('span'); desc.className = 'sdesc'; desc.textContent = item.description;
+      button.appendChild(desc);
+    }
+    button.title = suggestionKind === 'file' ? item.path : '/' + item.name + (item.description ? ' — ' + item.description : '');
+    button.onmouseenter = () => {
+      if (suggestionIndex === index) return;
+      suggestionIndex = index;
+      highlightSuggestion();
+    };
+    button.onmousedown = (event) => { event.preventDefault(); applySuggestion(index); };
+    button.onclick = (event) => { event.preventDefault(); applySuggestion(index); };
+    box.appendChild(button);
+  });
+}
+function highlightSuggestion() {
+  const buttons = $('suggestions').querySelectorAll('.suggestion');
+  buttons.forEach((button, index) => {
+    const active = index === suggestionIndex;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+    if (active && button.scrollIntoView) button.scrollIntoView({ block: 'nearest' });
+  });
+}
+function applySuggestion(index) {
+  const item = suggestionItems[index == null ? suggestionIndex : index];
+  if (!item) return;
+  const promptBox = $('prompt');
+  const insert = suggestionKind === 'file' ? '@' + item.path : '/' + item.name;
+  const next = suggestionReplacement(promptBox.value, suggestionStart, suggestionEnd, insert);
+  promptBox.value = next.value;
+  promptBox.setSelectionRange(next.cursor, next.cursor);
+  promptBox.focus();
+  hideSuggestions();
+}
+async function loadMentionSuggestions(context, seq) {
+  try {
+    const r = await apiFetch('/api/mentions?q=' + encodeURIComponent(context.query) + '&limit=8');
+    if (seq !== suggestionSeq) return;
+    if (!r.ok) { hideSuggestions(); return; }
+    const data = await r.json();
+    if (seq !== suggestionSeq) return;
+    const promptBox = $('prompt');
+    const current = detectSuggestionContext(promptBox.value, promptBox.selectionStart == null ? promptBox.value.length : promptBox.selectionStart);
+    if (!current || current.kind !== 'file' || current.start !== context.start || current.end !== context.end || current.query !== context.query) {
+      hideSuggestions();
+      return;
+    }
+    if (!Array.isArray(data.files) || data.files.length === 0) { hideSuggestions(); return; }
+    suggestionKind = 'file';
+    suggestionItems = data.files.map((path) => ({path: String(path)}));
+    suggestionIndex = 0; suggestionStart = context.start; suggestionEnd = context.end;
+    renderSuggestions();
+  } catch (error) {
+    if (seq === suggestionSeq) hideSuggestions();
+  }
+}
+function updateSuggestions() {
+  const promptBox = $('prompt');
+  const cursor = promptBox.selectionStart == null ? promptBox.value.length : promptBox.selectionStart;
+  const context = detectSuggestionContext(promptBox.value, cursor);
+  if (!context || controller) { hideSuggestions(); return; }
+  if (context.kind === 'command') {
+    const matches = rankCommands(availableCommands, context.query);
+    if (matches.length === 0) { hideSuggestions(); return; }
+    if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null; }
+    suggestionSeq += 1;
+    suggestionKind = 'command'; suggestionItems = matches; suggestionIndex = 0;
+    suggestionStart = context.start; suggestionEnd = context.end;
+    renderSuggestions();
+    return;
+  }
+  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null; }
+  const seq = ++suggestionSeq;
+  suggestionKind = null; suggestionItems = []; suggestionIndex = 0;
+  const box = $('suggestions'); box.classList.add('hidden'); box.textContent = '';
+  suggestionTimer = setTimeout(() => { suggestionTimer = null; void loadMentionSuggestions(context, seq); }, 120);
+}
+async function loadCommands() {
+  try {
+    const r = await apiFetch('/api/commands');
+    if (!r.ok) return;
+    const data = await r.json();
+    availableCommands = Array.isArray(data.commands)
+      ? data.commands.filter((command) => command && typeof command.name === 'string')
+      : [];
+  } catch (error) {
+    availableCommands = [];
+  }
+}
 async function renameSession(s) {
   const title = prompt('New title', s.title);
   if (title === null) return;
@@ -610,6 +762,7 @@ async function send() {
   finishAssistant();
   const images = pendingImages.map((image) => image.dataUrl);
   $('prompt').value = '';
+  hideSuggestions();
   line((out.textContent ? '\\n\\n' : '') + 'You:' + (images.length ? ' [' + images.length + ' image(s)]' : '') + '\\n' + prompt + '\\n\\n');
   pendingImages = []; renderPreviews();
   if (!activeId) resetTokens();
@@ -644,6 +797,12 @@ composer.addEventListener('drop', (e) => {
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
 $('session-search').addEventListener('input', onSessionSearch);
+$('prompt').addEventListener('input', updateSuggestions);
+$('prompt').addEventListener('click', updateSuggestions);
+$('prompt').addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') updateSuggestions();
+});
+$('prompt').addEventListener('blur', () => { setTimeout(hideSuggestions, 120); });
 $('menu').onclick = () => document.querySelector('aside').classList.toggle('open');
 $('model').onclick = () => {
   const entered = prompt('Model name (empty = server default ' + defaultModel + ')', modelOverride);
@@ -668,12 +827,29 @@ $('export').onclick = () => {
   }).catch((e) => setStatus('export failed: ' + e));
 };
 $('prompt').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  if (e.isComposing) return;
+  if (suggestionKind && suggestionItems.length > 0) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const count = suggestionItems.length;
+      suggestionIndex = (suggestionIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
+      highlightSuggestion();
+      return;
+    }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      e.preventDefault();
+      applySuggestion(suggestionIndex);
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); hideSuggestions(); return; }
+  }
+  if (e.key !== 'Enter' || e.shiftKey) return;
   e.preventDefault();
   void send();
 });
 async function boot() {
   await health();
+  await loadCommands();
   await skills();
   const list = await sessions();
   const target = session || list[0]?.id;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Harness } from "../harness.js";
@@ -360,6 +360,88 @@ test("HTTP session search returns workspace-scoped hits with snippets and valida
   }
 });
 
+
+test("HTTP mention suggestions and command discovery endpoints", async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    await mkdir(join(workspace.root, "src"), { recursive: true });
+    await mkdir(join(workspace.root, "docs"), { recursive: true });
+    await mkdir(join(workspace.root, ".byt", "commands"), { recursive: true });
+    await writeFile(join(workspace.root, "src", "harness.ts"), "export const harness = true;\n");
+    await writeFile(join(workspace.root, "src", "server.ts"), "export const server = true;\n");
+    await writeFile(join(workspace.root, "docs", "harness-guide.md"), "# harness guide\n");
+    await writeFile(
+      join(workspace.root, ".byt", "commands", "review-diff.md"),
+      "---\ndescription: Review a diff\n---\nReview $ARGUMENTS carefully",
+    );
+    const harness = new Harness({
+      provider: new ScriptedProvider([[]]),
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: null,
+    });
+    const server = createBytServer({ harness, sessionStore: null });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const suggested = (await (
+      await fetch(`${base}/api/mentions?q=har&limit=2`)
+    ).json()) as { query: string; files: string[] };
+    assert.equal(suggested.query, "har");
+    assert.equal(suggested.files.length, 2);
+    assert.equal(suggested.files[0], "src/harness.ts");
+    assert.ok(suggested.files.includes("docs/harness-guide.md"));
+
+    const limited = (await (await fetch(`${base}/api/mentions?q=har&limit=1`)).json()) as {
+      files: string[];
+    };
+    assert.deepEqual(limited.files, ["src/harness.ts"]);
+    const all = (await (await fetch(`${base}/api/mentions`)).json()) as {
+      query: string;
+      files: string[];
+    };
+    assert.equal(all.query, "");
+    assert.ok(all.files.includes("src/server.ts"));
+    assert.ok(all.files.every((file) => !file.startsWith(".byt/")));
+    const missing = (await (
+      await fetch(`${base}/api/mentions?q=zzzz-nothing`)
+    ).json()) as { files: string[] };
+    assert.deepEqual(missing.files, []);
+
+    for (const path of [
+      "/api/mentions?limit=0",
+      "/api/mentions?limit=51",
+      "/api/mentions?limit=abc",
+      `/api/mentions?q=${"a".repeat(201)}`,
+    ]) {
+      const bad = await fetch(base + path);
+      assert.equal(bad.status, 400, path);
+      const error = (await bad.json()) as { error: string };
+      assert.match(error.error, /query|limit/);
+    }
+
+    const discovered = (await (await fetch(`${base}/api/commands`)).json()) as {
+      commands: Array<{ name: string; description: string; scope: string }>;
+      warnings: string[];
+    };
+    const review = discovered.commands.find((command) => command.name === "review-diff");
+    assert.deepEqual(review, {
+      name: "review-diff",
+      description: "Review a diff",
+      scope: "workspace",
+    });
+    assert.ok(!("body" in (review as Record<string, unknown>)));
+    assert.ok(Array.isArray(discovered.warnings));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+  }
+});
 
 test("HTTP export endpoint returns downloadable Markdown", async () => {
   const workspace = await createTempWorkspace();

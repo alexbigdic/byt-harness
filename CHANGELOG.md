@@ -4,6 +4,15 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-26
+
+### Added
+- Web UI composer autocomplete: typing `@` suggests ranked workspace files from
+  `GET /api/mentions?q=...`, and a leading `/` suggests custom commands from
+  `GET /api/commands`. A keyboard-navigable menu supports `↑`/`↓`, `Tab`/`Enter` to
+  insert, `Esc` to dismiss, and mouse clicks; suggestions are escaped text and never
+  trigger a run until the prompt is submitted normally.
+
 ## [0.86.0] - 2026-12-26
 
 ### Added

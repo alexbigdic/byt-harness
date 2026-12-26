@@ -190,3 +190,119 @@ test("web UI searches sessions and renders matching snippets", () => {
   assert.match(WEB_UI, /#sessions \.session-row\{display:flex;align-items:center;gap:4px;min-width:0\}/);
   assert.match(WEB_UI, /button\.mini\{width:auto;margin:0;flex:0 0 auto/);
 });
+
+test("web UI detects mention and command contexts and replaces suggestions", () => {
+  const script = WEB_UI.match(/<script>([\s\S]*)<\/script>/)![1]!;
+  const start = script.indexOf("function escapeHtml");
+  const end = script.indexOf("function linkify");
+  assert.ok(start > 0 && end > start);
+  const factory = new Function(
+    `${script.slice(start, end)}; return { detectSuggestionContext, rankCommands, suggestionReplacement };`,
+  ) as () => {
+    detectSuggestionContext(
+      value: string,
+      cursor: number,
+    ): { kind: string; start: number; end: number; query: string } | null;
+    rankCommands(
+      commands: Array<{ name: string; description?: string }>,
+      query: string,
+    ): Array<{ name: string; description?: string }>;
+    suggestionReplacement(
+      value: string,
+      start: number,
+      end: number,
+      insert: string,
+    ): { value: string; cursor: number };
+  };
+  const { detectSuggestionContext, rankCommands, suggestionReplacement } = factory();
+
+  assert.deepEqual(detectSuggestionContext("explain @src/ha", 15), {
+    kind: "file",
+    start: 8,
+    end: 15,
+    query: "src/ha",
+  });
+  assert.deepEqual(detectSuggestionContext("look @har then", 9), {
+    kind: "file",
+    start: 5,
+    end: 9,
+    query: "har",
+  });
+  assert.equal(detectSuggestionContext("user@example.com", 10), null);
+  assert.equal(detectSuggestionContext("@har done", 5), null);
+  assert.deepEqual(detectSuggestionContext("/rev", 4), {
+    kind: "command",
+    start: 0,
+    end: 4,
+    query: "rev",
+  });
+  assert.deepEqual(detectSuggestionContext("/review", 3), {
+    kind: "command",
+    start: 0,
+    end: 3,
+    query: "re",
+  });
+  assert.equal(detectSuggestionContext("/review src", 11), null);
+  assert.equal(detectSuggestionContext("see /review", 11), null);
+  assert.equal(detectSuggestionContext("", 0), null);
+
+  const commands = [
+    { name: "run", description: "Run something" },
+    { name: "review", description: "Review code" },
+    { name: "rename", description: "Rename a session" },
+  ];
+  assert.deepEqual(
+    rankCommands(commands, "re").map((command) => command.name),
+    ["rename", "review"],
+  );
+  assert.deepEqual(
+    rankCommands(commands, "REV").map((command) => command.name),
+    ["review"],
+  );
+  assert.deepEqual(rankCommands(commands, "").map((command) => command.name), [
+    "rename",
+    "review",
+    "run",
+  ]);
+
+  assert.deepEqual(suggestionReplacement("see @ha now", 4, 7, "@src/harness.ts"), {
+    value: "see @src/harness.ts now",
+    cursor: 19,
+  });
+  assert.deepEqual(suggestionReplacement("check @ha", 6, 9, "@src/harness.ts"), {
+    value: "check @src/harness.ts ",
+    cursor: 22,
+  });
+  assert.deepEqual(suggestionReplacement("/rev", 0, 4, "/review"), {
+    value: "/review ",
+    cursor: 8,
+  });
+  assert.deepEqual(suggestionReplacement("ask @h\nmore", 4, 6, "@harness.ts"), {
+    value: "ask @harness.ts\nmore",
+    cursor: 15,
+  });
+});
+
+test("web UI wires suggestion autocomplete into the composer", () => {
+  assert.match(WEB_UI, /id="suggestions" class="suggestions hidden" role="listbox" aria-label="Suggestions"/);
+  assert.match(WEB_UI, /function updateSuggestions\(\)/);
+  assert.match(WEB_UI, /function renderSuggestions\(\)/);
+  assert.match(WEB_UI, /function hideSuggestions\(\)/);
+  assert.match(WEB_UI, /function highlightSuggestion\(\)/);
+  assert.match(WEB_UI, /function applySuggestion\(index\)/);
+  assert.match(WEB_UI, /async function loadMentionSuggestions\(context, seq\)/);
+  assert.match(WEB_UI, /async function loadCommands\(\)/);
+  assert.match(WEB_UI, /\/api\/mentions\?q=' \+ encodeURIComponent\(context\.query\) \+ '&limit=8'/);
+  assert.match(WEB_UI, /apiFetch\('\/api\/commands'\)/);
+  assert.match(WEB_UI, /button\.className = 'suggestion' \+ \(index === suggestionIndex \? ' active' : ''\)/);
+  assert.match(WEB_UI, /button\.setAttribute\('role', 'option'\)/);
+  assert.match(WEB_UI, /name\.textContent = suggestionKind === 'file' \? '@' \+ item\.path : '\/' \+ item\.name/);
+  assert.match(WEB_UI, /desc\.textContent = item\.description/);
+  assert.match(WEB_UI, /button\.onmousedown = \(event\) => \{ event\.preventDefault\(\); applySuggestion\(index\); \}/);
+  assert.match(WEB_UI, /e\.key === 'Tab' \|\| \(e\.key === 'Enter' && !e\.shiftKey\)/);
+  assert.match(WEB_UI, /e\.key === 'ArrowDown' \|\| e\.key === 'ArrowUp'/);
+  assert.match(WEB_UI, /e\.key === 'Escape'\) \{ e\.preventDefault\(\); hideSuggestions\(\); return; \}/);
+  assert.match(WEB_UI, /addEventListener\('input', updateSuggestions\)/);
+  assert.match(WEB_UI, /await loadCommands\(\);/);
+  assert.match(WEB_UI, /\.suggestions \.suggestion\{display:flex;align-items:center;width:100%/);
+});

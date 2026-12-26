@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；334 个测试全绿**
+当前进度：**39 个评测任务；337 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -20,8 +20,9 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
   `byt export`（Markdown）、trace/replay。
 - **安全**：权限模式（read-only/plan/ask/allowlist/yolo）、工作区 jail、命令 denylist、
   macOS seatbelt / Linux bwrap 沙箱。
-- **工程化**：39 个评测任务（可并行）、`byt doctor`、`byt init`、334 个测试。
+- **工程化**：39 个评测任务（可并行）、`byt doctor`、`byt init`、337 个测试。
 - **Web UI**：实时流、会话历史与审批框都会把 `write_file`/`edit_file` 渲染成带增删配色的 diff；侧栏搜索框按消息内容检索会话并显示命中片段。
+- **Web 输入补全**：输入框键入 `@` 会按相关度提示工作区文件，行首 `/` 会提示自定义命令；`↑`/`↓` 选择、`Tab`/`Enter` 插入、`Esc` 关闭，也支持鼠标点击。
 - **TUI 文件选择器**：`Ctrl+P` 打开可过滤的工作区文件列表，`↑`/`↓` 或 `Tab` 选择，`Enter` 在光标处插入 `@路径`；从已有 `@` 补全词打开时原地替换。
 
 ### 相对其他 agent 的亮点与不足
@@ -43,7 +44,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 334 个测试
+pnpm test        # 337 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -145,6 +146,8 @@ Web UI 中 Enter 发送，Shift+Enter 换行；点击左侧会话后继续发送
 会话列表每一项都有重命名（✎）和删除（×）按钮，重命名/删除会立即同步到服务端。
 会话列表上方的搜索框调用 `GET /api/sessions/search?q=...` 按已保存消息内容检索当前工作区，
 结果展示标题、相对时间与命中片段，点击即可打开对应会话，清空搜索框恢复完整列表。
+输入框键入 `@` 时会调用 `GET /api/mentions?q=...` 提示工作区文件，行首 `/` 会根据
+`GET /api/commands` 提示自定义命令；候选菜单支持 `↑`/`↓`、`Tab`/`Enter`、`Esc` 与点击。
 窄屏（≤700px）下侧边栏变为抽屉：点 ☰ 打开，选择会话后自动关闭。
 `byt serve --ask` 时，需要审批的工具调用会在输入框上方弹出面板（Allow / Always / Deny），
 浏览器通过 `POST /api/approvals/:id` 回复；120 秒未回复自动拒绝，断开连接会拒绝所有等待中的请求。
