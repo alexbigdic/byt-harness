@@ -268,6 +268,98 @@ test("HTTP sessions are returned newest-first", async () => {
   }
 });
 
+test("HTTP session search returns workspace-scoped hits with snippets and validates input", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  const store = new SessionStore(sessions.root);
+  const harness = new Harness({
+    provider: new ScriptedProvider([[]]),
+    model: "test-model",
+    workspace: workspace.root,
+    registry: [],
+    permission: { mode: "read-only" },
+    sessionStore: store,
+  });
+  const server = createBytServer({ harness, sessionStore: store });
+  const wsRoot = harness.workspace.root;
+  try {
+    const match = await store.create({ workspace: wsRoot, model: "m", title: "rollback notes" });
+    await store.append(match.id, { role: "user", content: "How do I roll back the parser?" });
+    await store.append(match.id, {
+      role: "assistant",
+      content: "Redeploy the previous parser build after checking the rollback plan.",
+    });
+    const other = await store.create({ workspace: wsRoot, model: "m", title: "other topic" });
+    await store.append(other.id, { role: "user", content: "Where should we eat lunch?" });
+    const foreign = await store.create({ workspace: "/elsewhere", model: "m", title: "foreign rollback" });
+    await store.append(foreign.id, { role: "user", content: "rollback deployment outside this workspace" });
+
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const response = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent("rollback parser")}&limit=5`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as {
+      query: string;
+      hits: Array<{
+        meta: { id: string; title: string };
+        score: number;
+        snippet: string;
+        messageIndex: number;
+      }>;
+    };
+    assert.equal(body.query, "rollback parser");
+    assert.equal(body.hits.length, 1);
+    assert.equal(body.hits[0]?.meta.id, match.id);
+    assert.equal(body.hits[0]?.meta.title, "rollback notes");
+    assert.match(body.hits[0]?.snippet ?? "", /rollback|parser/i);
+    assert.ok((body.hits[0]?.score ?? 0) > 0);
+    assert.equal(typeof body.hits[0]?.messageIndex, "number");
+
+    const limited = (await (await fetch(`${base}/api/sessions/search?q=rollback&limit=1`)).json()) as {
+      hits: Array<{ meta: { id: string } }>;
+    };
+    assert.equal(limited.hits.length, 1);
+    const empty = (await (await fetch(`${base}/api/sessions/search?q=zzzz-nothing`)).json()) as {
+      hits: unknown[];
+    };
+    assert.deepEqual(empty.hits, []);
+
+    for (const path of [
+      "/api/sessions/search",
+      "/api/sessions/search?q=%20%20",
+      `/api/sessions/search?q=${"a".repeat(501)}`,
+      "/api/sessions/search?q=rollback&limit=0",
+      "/api/sessions/search?q=rollback&limit=51",
+      "/api/sessions/search?q=rollback&limit=abc",
+    ]) {
+      const bad = await fetch(base + path);
+      assert.equal(bad.status, 400, path);
+      const error = (await bad.json()) as { error: string };
+      assert.match(error.error, /query|limit/);
+    }
+
+    const disabled = createBytServer({ harness, sessionStore: null });
+    disabled.listen(0, "127.0.0.1");
+    await once(disabled, "listening");
+    const disabledAddress = disabled.address();
+    assert.ok(disabledAddress && typeof disabledAddress === "object");
+    const disabledResponse = await fetch(
+      `http://127.0.0.1:${disabledAddress.port}/api/sessions/search?q=rollback`,
+    );
+    assert.equal(disabledResponse.status, 400);
+    assert.deepEqual(await disabledResponse.json(), { error: "sessions are disabled" });
+    await new Promise<void>((resolve) => disabled.close(() => resolve()));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
+
 
 test("HTTP export endpoint returns downloadable Markdown", async () => {
   const workspace = await createTempWorkspace();

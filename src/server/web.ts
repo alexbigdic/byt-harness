@@ -25,8 +25,13 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;overflow:h
 aside{border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 aside button{width:100%;margin-bottom:10px;flex:0 0 auto}#sessions{flex:1;min-height:0;overflow:auto}ul{list-style:none;padding:0;margin:0}li{padding:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:12px;overflow:hidden}
 li:hover,li.active{background:var(--panel);color:var(--text)}
-li{display:flex;align-items:center;gap:4px}li .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-button.mini{padding:1px 5px;font-size:11px;line-height:16px;border-radius:4px;opacity:.55}
+li{display:flex;align-items:center;gap:4px}li .label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sessions li{display:flex;flex-direction:column;align-items:stretch;gap:4px}
+#sessions .session-row{display:flex;align-items:center;gap:4px;min-width:0}
+li.empty{cursor:default}li .snippet{display:block;width:100%;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#session-search{width:100%;margin-bottom:8px;flex:0 0 auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 8px;font:12px inherit}
+#session-search:focus{outline:none;border-color:var(--accent)}
+button.mini{width:auto;margin:0;flex:0 0 auto;padding:1px 5px;font-size:11px;line-height:16px;border-radius:4px;opacity:.55}
 li:hover button.mini{opacity:1}button.mini.danger:hover{border-color:#e5484d;color:#e5484d}
 section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px;gap:10px;overflow:hidden}
 #output{flex:1;min-height:0;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -88,7 +93,7 @@ pre.diff .dline.meta{color:#b8c0cf}
 <body>
 <header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v${VERSION}</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
-<aside><button id="new">New session</button><ul id="sessions"></ul>
+<aside><button id="new">New session</button><input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off" aria-label="Search sessions"><ul id="sessions"></ul>
 <div class="side-title" id="skills-title">Skills</div>
 <ul id="skills"></ul></aside>
 <section class="chat">
@@ -111,6 +116,7 @@ let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
 const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 let pendingImages = [];
+let searchQuery = '', searchTimer = null, searchSeq = 0;
 function addFiles(files) {
   for (const file of files) {
     if (pendingImages.length >= MAX_IMAGES) { setStatus('at most ' + MAX_IMAGES + ' images'); break; }
@@ -416,28 +422,68 @@ async function skillAction(name, action) {
   setStatus(r.ok ? action + 'd ' + name : action + ' failed: HTTP ' + r.status);
   await skills();
 }
-async function sessions() {
-  const r = await apiFetch('/api/sessions'); const data = await r.json();
-  const list = $('sessions'); list.textContent = '';
-  for (const s of data.sessions) {
-    const li = document.createElement('li');
-    li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
-    const label = document.createElement('span'); label.className = 'label';
-    label.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
-    const rename = document.createElement('button'); rename.className = 'mini'; rename.textContent = '✎'; rename.title = 'Rename session';
-    rename.onclick = (e) => { e.stopPropagation(); void renameSession(s); };
-    const fork = document.createElement('button'); fork.className = 'mini'; fork.textContent = '⑂'; fork.title = 'Fork session';
-    fork.onclick = (e) => { e.stopPropagation(); void forkSession(s); };
-    const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
-    remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
-    li.append(label, rename, fork, remove);
-    li.onclick = () => {
-      document.querySelector('aside').classList.remove('open');
-      void openSession(s.id);
-    };
-    list.appendChild(li);
+function sessionItem(s, snippet) {
+  const li = document.createElement('li');
+  li.title = s.id; li.dataset.id = s.id; if (s.id === session) li.className = 'active';
+  const label = document.createElement('span'); label.className = 'label';
+  label.textContent = shortTitle(s.title) + ' · ' + shortId(s.id) + (s.updatedAt ? ' · ' + when(s.updatedAt) : '');
+  const rename = document.createElement('button'); rename.className = 'mini'; rename.textContent = '✎'; rename.title = 'Rename session';
+  rename.onclick = (e) => { e.stopPropagation(); void renameSession(s); };
+  const fork = document.createElement('button'); fork.className = 'mini'; fork.textContent = '⑂'; fork.title = 'Fork session';
+  fork.onclick = (e) => { e.stopPropagation(); void forkSession(s); };
+  const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
+  remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
+  const row = document.createElement('div'); row.className = 'session-row';
+  row.append(label, rename, fork, remove);
+  li.appendChild(row);
+  if (snippet) {
+    const excerpt = document.createElement('span'); excerpt.className = 'snippet'; excerpt.textContent = String(snippet);
+    li.appendChild(excerpt);
   }
+  li.onclick = () => {
+    document.querySelector('aside').classList.remove('open');
+    void openSession(s.id);
+  };
+  return li;
+}
+async function searchSessions() {
+  const query = searchQuery;
+  const seq = ++searchSeq;
+  const r = await apiFetch('/api/sessions/search?q=' + encodeURIComponent(query) + '&limit=30');
+  if (seq !== searchSeq || query !== searchQuery) return [];
+  if (!r.ok) { setStatus('search failed: HTTP ' + r.status); return []; }
+  const data = await r.json();
+  if (seq !== searchSeq || query !== searchQuery) return [];
+  const list = $('sessions'); list.textContent = '';
+  const hits = data.hits || [];
+  if (hits.length === 0) {
+    const empty = document.createElement('li'); empty.className = 'empty'; empty.textContent = 'No matching sessions';
+    list.appendChild(empty);
+    return [];
+  }
+  for (const hit of hits) list.appendChild(sessionItem(hit.meta, hit.snippet));
+  return hits.map((hit) => hit.meta);
+}
+async function sessions() {
+  if (searchQuery) return searchSessions();
+  const r = await apiFetch('/api/sessions'); if (!r.ok) return [];
+  const data = await r.json();
+  const list = $('sessions'); list.textContent = '';
+  for (const s of data.sessions) list.appendChild(sessionItem(s));
   return data.sessions;
+}
+function clearSearch() {
+  if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+  searchQuery = '';
+  searchSeq += 1;
+  $('session-search').value = '';
+}
+function onSessionSearch(event) {
+  const value = String(event.target.value || '').trim();
+  searchQuery = value;
+  if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+  if (!value) { searchSeq += 1; void sessions(); return; }
+  searchTimer = setTimeout(() => { searchTimer = null; void sessions(); }, 180);
 }
 async function renameSession(s) {
   const title = prompt('New title', s.title);
@@ -502,6 +548,7 @@ async function openSession(id) {
 async function createSession() {
   const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
   if (!r.ok) { setStatus('cannot create session'); return; }
+  clearSearch();
   const meta = await r.json(); rememberSession(meta.id); out.textContent = ''; resetTokens(); setStatus('session ' + session); sessions();
 }
 function showApproval(value) {
@@ -596,6 +643,7 @@ composer.addEventListener('drop', (e) => {
 });
 $('stop').onclick = () => { if (controller) controller.abort(); };
 $('new').onclick = createSession;
+$('session-search').addEventListener('input', onSessionSearch);
 $('menu').onclick = () => document.querySelector('aside').classList.toggle('open');
 $('model').onclick = () => {
   const entered = prompt('Model name (empty = server default ' + defaultModel + ')', modelOverride);

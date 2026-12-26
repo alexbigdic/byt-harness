@@ -10,7 +10,13 @@ import { approveDraft, listDrafts, readDraft, rejectDraft } from "./skills-draft
 import { expandCommand, matchCommand, type CustomCommand } from "./commands.js";
 import { expandMentions } from "./mentions.js";
 import { costOf, formatCost, type PricingTable } from "./pricing.js";
-import { completeMention, listWorkspaceFiles, mentionAt, rankFiles } from "./tui/files.js";
+import {
+  completeMention,
+  insertFileMention,
+  listWorkspaceFiles,
+  mentionAt,
+  rankFiles,
+} from "./tui/files.js";
 import { shortId, type SessionStore } from "./session/store.js";
 import {
   approvalText,
@@ -82,6 +88,10 @@ function TuiApp({
   const [usage, setUsage] = useState<Usage | null>(null);
   const [modelName, setModelName] = useState(harness.model);
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+  const [filesLoaded, setFilesLoaded] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [pickerIndex, setPickerIndex] = useState(0);
   const completionIndex = useRef(0);
   const [sessionId, setSessionId] = useState(initialSessionId);
   const [approval, setApproval] = useState<PermissionRequest | null>(null);
@@ -103,7 +113,11 @@ function TuiApp({
   const commandsRef = useRef(commands ?? []);
 
   useEffect(() => {
-    void listWorkspaceFiles(harness.workspace.root, { limit: 5000 }).then(setWorkspaceFiles);
+    setFilesLoaded(false);
+    void listWorkspaceFiles(harness.workspace.root, { limit: 5000 }).then((files) => {
+      setWorkspaceFiles(files);
+      setFilesLoaded(true);
+    });
   }, [harness.workspace.root]);
 
   useEffect(() => {
@@ -289,7 +303,7 @@ function TuiApp({
           "info",
           "/help · /clear · /new · /resume · /rename · /fork · /delete · /undo · /model · /skills · /session · /sessions · /exit\n" +
             "Enter send · Ctrl+J newline · paste keeps newlines\n" +
-            "↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
+            "Ctrl+P file picker · ↑↓ input history · PgUp/PgDn scroll · Ctrl+C cancel/exit",
         );
         return;
       case "/skills": {
@@ -502,6 +516,31 @@ function TuiApp({
     return rankFiles(workspaceFiles, mention.query, 5);
   }
 
+  function pickerFiles(): string[] {
+    if (!pickerOpen) return [];
+    return rankFiles(workspaceFiles, pickerQuery, 8);
+  }
+
+  function openPicker(): void {
+    const mention = mentionAt(inputRef.current, cursorRef.current);
+    setPickerQuery(mention ? mention.query : "");
+    setPickerIndex(0);
+    setPickerOpen(true);
+  }
+
+  function closePicker(): void {
+    setPickerOpen(false);
+    setPickerQuery("");
+    setPickerIndex(0);
+  }
+
+  function choosePickerFile(path: string): void {
+    const next = insertFileMention(inputRef.current, cursorRef.current, path);
+    setEditor(next.input, next.cursor);
+    closePicker();
+    setStatus(`inserted @${path}`);
+  }
+
   function completeMentionAtCursor(): boolean {
     const matches = mentionMatches();
     if (matches.length === 0) return false;
@@ -552,6 +591,43 @@ function TuiApp({
 
     if (key.ctrl && value === "c") {
       exit();
+      return;
+    }
+    if (pickerOpen) {
+      if (key.escape || (key.ctrl && value === "p")) {
+        closePicker();
+        return;
+      }
+      if (key.return) {
+        const matches = pickerFiles();
+        const selected = matches[Math.min(pickerIndex, matches.length - 1)];
+        if (selected) choosePickerFile(selected);
+        return;
+      }
+      if (key.upArrow) {
+        const count = pickerFiles().length;
+        if (count > 0) setPickerIndex((pickerIndex - 1 + count) % count);
+        return;
+      }
+      if (key.downArrow || key.tab) {
+        const count = pickerFiles().length;
+        if (count > 0) setPickerIndex((pickerIndex + 1) % count);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setPickerQuery((query) => query.slice(0, -1));
+        setPickerIndex(0);
+        return;
+      }
+      if (key.ctrl || key.meta) return;
+      if (value && !value.includes("\r") && !value.includes("\n")) {
+        setPickerQuery((query) => query + value);
+        setPickerIndex(0);
+      }
+      return;
+    }
+    if (key.ctrl && value === "p") {
+      openPicker();
       return;
     }
     if (key.ctrl && value === "l") {
@@ -636,7 +712,18 @@ function TuiApp({
   const columns = Math.max(20, size.columns);
   const rows = Math.max(12, size.rows);
   const approvalHeight = approval ? Math.min(10, Math.max(4, Math.floor(rows / 3))) : 0;
-  const bodyHeight = Math.max(4, rows - 8 - approvalHeight);
+  const files = pickerFiles();
+  const pickerHeight = pickerOpen
+    ? Math.min(1 + Math.max(1, files.length), Math.max(2, rows - 14 - approvalHeight))
+    : 0;
+  const bodyHeight = Math.max(4, rows - 8 - approvalHeight - pickerHeight);
+  const pickerCapacity = Math.max(1, pickerHeight - 1);
+  const selectedPicker = Math.min(pickerIndex, Math.max(0, files.length - 1));
+  const pickerStart = Math.max(
+    0,
+    Math.min(selectedPicker - pickerCapacity + 1, files.length - pickerCapacity),
+  );
+  const visiblePicker = files.slice(pickerStart, pickerStart + pickerCapacity);
   const visibleCount = Math.max(2, Math.floor(bodyHeight / 2));
   const start = Math.max(0, entries.length - visibleCount - scrollOffset);
   const visible = entries.slice(start, start + visibleCount);
@@ -648,7 +735,9 @@ function TuiApp({
     ? "y allow · a always · n deny"
     : busy
       ? "Ctrl+C cancel"
-      : "Enter send · Ctrl+J newline · PgUp/PgDn scroll · /help";
+      : pickerOpen
+        ? "Enter insert · ↑↓ select · Esc cancel"
+        : "Enter send · Ctrl+J newline · Ctrl+P files · PgUp/PgDn scroll · /help";
   const statusText = clip(
     `${status} · session ${sessionId ? sessionId.slice(sessionId.indexOf('-') + 1) : "ephemeral"} · ${usageText} · ${hint}`,
     columns - 2,
@@ -675,7 +764,7 @@ function TuiApp({
 
       {approval ? <ApprovalView request={approval} height={approvalHeight} /> : null}
 
-      {!approval && !busy && mentionMatches().length > 0 ? (
+      {!approval && !busy && !pickerOpen && mentionMatches().length > 0 ? (
         <Box flexDirection="column" paddingX={1}>
           <Text dimColor>Tab 补全文件：</Text>
           {mentionMatches().map((file) => (
@@ -684,6 +773,29 @@ function TuiApp({
               {file}
             </Text>
           ))}
+        </Box>
+      ) : null}
+
+      {pickerOpen ? (
+        <Box flexDirection="column" height={pickerHeight} paddingX={1}>
+          <Text dimColor wrap="truncate-end">
+            Files{pickerQuery ? ` · filter: ${clip(pickerQuery, columns - 30)}` : ""} · type to filter · Enter insert
+          </Text>
+          {!filesLoaded ? (
+            <Text dimColor>  loading workspace files…</Text>
+          ) : files.length === 0 ? (
+            <Text dimColor>  no matching files</Text>
+          ) : (
+            visiblePicker.map((file, index) => {
+              const selected = pickerStart + index === selectedPicker;
+              return (
+                <Text key={file} wrap="truncate-end" color={selected ? "cyan" : undefined} dimColor={!selected}>
+                  {selected ? "› " : "  "}
+                  {file}
+                </Text>
+              );
+            })
+          )}
         </Box>
       ) : null}
 

@@ -15,7 +15,7 @@ server, and an embeddable TypeScript library.
 - **Safe by default**: permission modes, a workspace jail, an OS sandbox and a command denylist.
 - **Local-first**: sessions, memory, skills and checkpoints live on your machine.
 - **Model-agnostic**: any OpenAI-compatible endpoint, plus a native Anthropic adapter.
-- **Self-testing**: 39 evaluation tasks and 331 unit/integration tests.
+- **Self-testing**: 39 evaluation tasks and 334 unit/integration tests.
 
 ## Requirements
 
@@ -45,7 +45,8 @@ for the full-screen interface. Inside chat or TUI, `/model` shows the current mo
 `/model <name>` switches it for subsequent turns.
 
 Reference files inline with `@path` (one-shot, chat, TUI and the web UI; in the TUI type
-`@` and press Tab to complete from the workspace):
+`@` and press Tab to complete from the workspace, or press `Ctrl+P` for a filterable
+file picker that inserts `@path` with Enter):
 
 ```bash
 byt "explain @src/agent/loop.ts and @src/harness.ts"
@@ -125,6 +126,8 @@ Modes: `read-only`, `plan`, `ask` (default), `allowlist`, `yolo`.
 - `byt serve --ask` routes each approval to the browser; `--token` protects the API.
 - The web UI renders `write_file`/`edit_file` calls as color-coded diffs in live runs,
   loaded session history and approval prompts.
+- The web UI session search box queries saved message content and shows matching snippets;
+  clicking a result opens the session.
 
 ## Hooks
 
@@ -215,7 +218,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 331 tests
+pnpm test          # 334 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```

@@ -3,7 +3,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createTempWorkspace } from "../test-helpers.js";
-import { completeMention, listWorkspaceFiles, mentionAt, rankFiles } from "./files.js";
+import {
+  completeMention,
+  insertFileMention,
+  listWorkspaceFiles,
+  mentionAt,
+  rankFiles,
+} from "./files.js";
 
 test("finds the mention at the cursor only at word starts", () => {
   assert.deepEqual(mentionAt("@src/a", 6), { start: 0, query: "src/a" });
@@ -36,6 +42,30 @@ test("completes a mention in place", () => {
     cursor: 21,
   });
   assert.deepEqual(completeMention("no mention", 10, "x.ts"), { input: "no mention", cursor: 10 });
+});
+
+test("inserts or completes a picked file mention with word spacing", () => {
+  assert.deepEqual(insertFileMention("", 0, "src/a.ts"), {
+    input: "@src/a.ts",
+    cursor: 9,
+  });
+  assert.deepEqual(insertFileMention("explain ", 8, "src/a.ts"), {
+    input: "explain @src/a.ts",
+    cursor: 17,
+  });
+  assert.deepEqual(insertFileMention("explainmore", 7, "src/a.ts"), {
+    input: "explain @src/a.ts more",
+    cursor: 18,
+  });
+  assert.deepEqual(insertFileMention("check @har now", 10, "src/harness.ts"), {
+    input: "check @src/harness.ts now",
+    cursor: 21,
+  });
+  // Inserting into the middle keeps surrounding text as separate words.
+  assert.deepEqual(insertFileMention("ab", 1, "x.ts"), {
+    input: "a @x.ts b",
+    cursor: 8,
+  });
 });
 
 test("lists workspace files while ignoring heavy directories", async () => {

@@ -108,6 +108,36 @@ async function handleRequest(
     sendJson(response, 201, meta);
     return;
   }
+  if (method === "GET" && url.pathname === "/api/sessions/search") {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const query = (url.searchParams.get("q") ?? "").trim();
+    if (!query) {
+      sendJson(response, 400, { error: "query is required" });
+      return;
+    }
+    if (query.length > 500) {
+      sendJson(response, 400, { error: "query is too long" });
+      return;
+    }
+    const rawLimit = url.searchParams.get("limit");
+    let limit = 20;
+    if (rawLimit !== null) {
+      if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 50) {
+        sendJson(response, 400, { error: "limit must be an integer from 1 to 50" });
+        return;
+      }
+      limit = Number(rawLimit);
+    }
+    const hits = await options.sessionStore.searchSessions(query, {
+      limit,
+      workspace: options.harness.workspace.root,
+    });
+    sendJson(response, 200, { query, hits });
+    return;
+  }
   if (method === "GET" && url.pathname.endsWith("/export") && url.pathname.startsWith("/api/sessions/")) {
     if (!options.sessionStore) {
       sendJson(response, 400, { error: "sessions are disabled" });

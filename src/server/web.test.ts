@@ -171,3 +171,22 @@ test("web UI wires diff review into live runs, history and approvals", () => {
   assert.match(WEB_UI, /pre\.diff \.dline\.add/);
   assert.match(WEB_UI, /pre\.diff \.dline\.del/);
 });
+
+test("web UI searches sessions and renders matching snippets", () => {
+  assert.match(WEB_UI, /id="session-search"[^>]*type="search"[^>]*aria-label="Search sessions"/);
+  assert.match(WEB_UI, /function sessionItem\(s, snippet\)/);
+  assert.match(WEB_UI, /async function searchSessions\(\)/);
+  assert.match(WEB_UI, /\/api\/sessions\/search\?q=' \+ encodeURIComponent\(query\) \+ '&limit=30'/);
+  assert.match(WEB_UI, /if \(searchQuery\) return searchSessions\(\)/);
+  assert.match(WEB_UI, /excerpt\.className = 'snippet'; excerpt\.textContent = String\(snippet\)/);
+  assert.match(WEB_UI, /No matching sessions/);
+  assert.match(WEB_UI, /function clearSearch\(\)/);
+  assert.match(WEB_UI, /clearSearch\(\);\s+const meta = await r\.json\(\)/);
+  assert.match(WEB_UI, /if \(seq !== searchSeq \|\| query !== searchQuery\) return \[\]/);
+  assert.match(WEB_UI, /setTimeout\(\(\) => \{ searchTimer = null; void sessions\(\); \}, 180\)/);
+  assert.match(WEB_UI, /addEventListener\('input', onSessionSearch\)/);
+  assert.match(WEB_UI, /li \.snippet\{display:block;width:100%/);
+  assert.match(WEB_UI, /row\.className = 'session-row';\s+row\.append\(label, rename, fork, remove\)/);
+  assert.match(WEB_UI, /#sessions \.session-row\{display:flex;align-items:center;gap:4px;min-width:0\}/);
+  assert.match(WEB_UI, /button\.mini\{width:auto;margin:0;flex:0 0 auto/);
+});

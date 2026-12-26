@@ -106,3 +106,26 @@ export function completeMention(
     cursor: mention.start + inserted.length,
   };
 }
+
+/**
+ * Insert `@path` at the cursor for the interactive file picker. When the cursor
+ * is already inside an `@mention`, complete that mention in place; otherwise
+ * add spacing so the inserted token stays a separate word.
+ */
+export function insertFileMention(
+  input: string,
+  cursor: number,
+  path: string,
+): { input: string; cursor: number } {
+  const position = Math.max(0, Math.min(cursor, input.length));
+  if (mentionAt(input, position)) return completeMention(input, position, path);
+  const before = input.slice(0, position);
+  const after = input.slice(position);
+  const prefix = before !== "" && !/\s$/.test(before) ? " " : "";
+  const suffix = after === "" || /^\s/.test(after) ? "" : " ";
+  const inserted = `${prefix}@${path}${suffix}`;
+  return {
+    input: before + inserted + after,
+    cursor: position + inserted.length,
+  };
+}

@@ -4,6 +4,17 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-26
+
+### Added
+- Web UI session search: a search box above the session list queries
+  `GET /api/sessions/search?q=...` (workspace-scoped BM25 over saved messages) and
+  shows matching titles, relative times and highlighted-message snippets; clicking a
+  result opens that session, while clearing the box restores the normal list.
+- TUI file picker: press `Ctrl+P` to open a filterable workspace file list, move with
+  `↑`/`↓` or `Tab`, and press `Enter` to insert `@path` at the cursor. Opening from an
+  active `@mention` completes it in place; `Esc` cancels.
+
 ## [0.85.0] - 2026-12-26
 
 ### Added
