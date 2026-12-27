@@ -47,11 +47,27 @@ export interface DocxThemeOptions {
   accentColor?: string;
 }
 
+/** Optional per-block typography overrides. Sizes are points; spacing uses points. */
+export interface DocxTextFormatting {
+  /** RRGGBB text color. */
+  color?: string;
+  /** Font family for this block (validated like theme fonts). */
+  fontFamily?: string;
+  /** Font size in points (6-48). */
+  sizePt?: number;
+  /** Space before the paragraph in points (0-144). */
+  spacingBeforePt?: number;
+  /** Space after the paragraph in points (0-144). */
+  spacingAfterPt?: number;
+  /** Multiple line spacing, e.g. 1.5 (0.5-4). */
+  lineSpacing?: number;
+}
+
 export type DocxBlock =
-  | { type: "paragraph"; text: string; align?: DocxAlign }
-  | { type: "heading"; text: string; level?: 1 | 2 | 3 | 4 | 5 | 6; align?: DocxAlign }
-  | { type: "bullet"; text: string; level?: number }
-  | { type: "numbered"; text: string; number?: number }
+  | ({ type: "paragraph"; text: string; align?: DocxAlign } & DocxTextFormatting)
+  | ({ type: "heading"; text: string; level?: 1 | 2 | 3 | 4 | 5 | 6; align?: DocxAlign } & DocxTextFormatting)
+  | ({ type: "bullet"; text: string; level?: number } & DocxTextFormatting)
+  | ({ type: "numbered"; text: string; number?: number } & DocxTextFormatting)
   | { type: "table"; rows: string[][]; header?: boolean }
   | { type: "rule" }
   | { type: "page_break" }
@@ -215,23 +231,38 @@ function renderBlock(
   ctx: DocxContext,
 ): string {
   switch (block.type) {
-    case "paragraph":
-      return paragraph(inlineRuns(block.text, {}, ctx), { align: block.align });
+    case "paragraph": {
+      const format = blockFormatting(block);
+      return paragraph(inlineRuns(block.text, format.run, ctx), {
+        align: block.align,
+        ...format.paragraph,
+      });
+    }
     case "heading": {
       const level = Math.max(1, Math.min(6, block.level ?? 1));
-      return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level) }, ctx), {
+      const format = blockFormatting(block);
+      return paragraph(inlineRuns(block.text, { bold: true, size: headingSize(level), ...format.run }, ctx), {
         style: `Heading${level}`,
         align: block.align,
+        ...format.paragraph,
       });
     }
     case "bullet": {
       const level = Math.max(0, Math.min(4, block.level ?? 0));
       const marker = ["• ", "  – ", "    · ", "      - ", "        · "][level] ?? "• ";
-      return paragraph(run(marker) + inlineRuns(block.text, {}, ctx), { indent: level * 360 });
+      const format = blockFormatting(block);
+      return paragraph(run(marker) + inlineRuns(block.text, format.run, ctx), {
+        indent: level * 360,
+        ...format.paragraph,
+      });
     }
     case "numbered": {
       const number = block.number ?? autoNumber(blocks, index);
-      return paragraph(run(`${number}. `) + inlineRuns(block.text, {}, ctx), { indent: 0 });
+      const format = blockFormatting(block);
+      return paragraph(run(`${number}. `) + inlineRuns(block.text, format.run, ctx), {
+        indent: 0,
+        ...format.paragraph,
+      });
     }
     case "table":
       return table(block, ctx);
@@ -262,18 +293,77 @@ interface RunStyle {
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  color?: string;
+  fontFamily?: string;
   size?: number;
+}
+
+interface ParagraphOptions {
+  style?: string;
+  indent?: number;
+  rule?: boolean;
+  align?: DocxAlign;
+  spacingBefore?: number;
+  spacingAfter?: number;
+  lineSpacing?: number;
+}
+
+function blockFormatting(block: DocxTextFormatting): {
+  run: RunStyle;
+  paragraph: ParagraphOptions;
+} {
+  const run: RunStyle = {};
+  const paragraph: ParagraphOptions = {};
+  if (block.color !== undefined) {
+    const color = block.color.replace(/^#/, "");
+    if (!/^[0-9A-Fa-f]{6}$/.test(color)) throw new Error("text color must be RRGGBB");
+    run.color = color;
+  }
+  if (block.fontFamily !== undefined) {
+    const font = block.fontFamily.trim();
+    if (!font || !/^[A-Za-z0-9 _.-]{1,64}$/.test(font)) throw new Error("invalid font family");
+    run.fontFamily = font;
+  }
+  if (block.sizePt !== undefined) {
+    if (!(block.sizePt >= 6) || block.sizePt > 48) {
+      throw new Error("font size must be between 6 and 48 points");
+    }
+    run.size = Math.round(block.sizePt * 2);
+  }
+  if (block.spacingBeforePt !== undefined) {
+    if (!(block.spacingBeforePt >= 0) || block.spacingBeforePt > 144) {
+      throw new Error("spacing before must be between 0 and 144 points");
+    }
+    paragraph.spacingBefore = Math.round(block.spacingBeforePt * 20);
+  }
+  if (block.spacingAfterPt !== undefined) {
+    if (!(block.spacingAfterPt >= 0) || block.spacingAfterPt > 144) {
+      throw new Error("spacing after must be between 0 and 144 points");
+    }
+    paragraph.spacingAfter = Math.round(block.spacingAfterPt * 20);
+  }
+  if (block.lineSpacing !== undefined) {
+    if (!(block.lineSpacing >= 0.5) || block.lineSpacing > 4) {
+      throw new Error("line spacing must be between 0.5 and 4");
+    }
+    paragraph.lineSpacing = Math.round(block.lineSpacing * 240);
+  }
+  return { run, paragraph };
 }
 
 function run(text: string, options: RunStyle = {}): string {
   const props: string[] = [];
   if (options.code) {
     props.push('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>');
-    props.push('<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>');
+  } else if (options.fontFamily) {
+    const font = xmlEscape(options.fontFamily);
+    props.push(`<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>`);
   }
   if (options.bold) props.push("<w:b/>");
   if (options.italic) props.push("<w:i/>");
+  if (options.color) props.push(`<w:color w:val="${options.color}"/>`);
   if (options.size) props.push(`<w:sz w:val="${options.size}"/><w:szCs w:val="${options.size}"/>`);
+  if (options.code) props.push('<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>');
   const rPr = props.length > 0 ? `<w:rPr>${props.join("")}</w:rPr>` : "";
   return `<w:r>${rPr}<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
 }
@@ -322,12 +412,23 @@ function inlineRuns(text: string, base: RunStyle = {}, ctx?: DocxContext): strin
 
 function paragraph(
   content: string,
-  options: { style?: string; indent?: number; rule?: boolean; align?: DocxAlign } = {},
+  options: ParagraphOptions = {},
 ): string {
   const props: string[] = [];
   if (options.style) props.push(`<w:pStyle w:val="${options.style}"/>`);
   if (options.align) props.push(`<w:jc w:val="${options.align}"/>`);
   if (options.indent) props.push(`<w:ind w:left="${options.indent}"/>`);
+  if (
+    options.spacingBefore !== undefined ||
+    options.spacingAfter !== undefined ||
+    options.lineSpacing !== undefined
+  ) {
+    const attrs: string[] = [];
+    if (options.spacingBefore !== undefined) attrs.push(`w:before="${options.spacingBefore}"`);
+    if (options.spacingAfter !== undefined) attrs.push(`w:after="${options.spacingAfter}"`);
+    if (options.lineSpacing !== undefined) attrs.push(`w:line="${options.lineSpacing}" w:lineRule="auto"`);
+    props.push(`<w:spacing ${attrs.join(" ")}/>`);
+  }
   if (options.rule) {
     props.push('<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="CBD5E1"/></w:pBdr>');
   }

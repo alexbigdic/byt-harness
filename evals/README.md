@@ -65,6 +65,14 @@ PPTX 表格/备注、跨文档对账）。
   去重、排序），保持 2 个测试通过，再用 `write_xlsx` 生成 `Users` 工作表报告；9 turns / 95,392 tokens。
 - `incident-postmortem`：修复有 3 个失败测试的分析脚本（漏计 FATAL、并列时的排序），再运行脚本
   写出 metrics.json，并用 `write_docx` 生成带标题/段落/表格的事故报告；8 turns / 87,410 tokens。
+- `long-context-billing-addendum`：`setup.sh` 生成约 1 MB 的归档记录，末尾「Billing addendum」
+  为权威计费规则（旧归档条目是干扰项）；修 `src/codes.js`、`src/money.js`、`src/report.js`
+  后跑测试并通过 `scripts/build-report.js` 生成精确 `report.json`。
+- `cross-file-handler-split`：把 `src/server.js` 里的用户/商品/订单处理器拆到
+  `src/handlers/common.js`、`users.js`、`products.js`、`orders.js`，`server.js` 只保留路由，
+  现有 `node --test` 保持通过，验收脚本还会直接导入新模块验证导出与行为。
 
 任务仍有饱和迹象（33/33）；下一步应引入更长的多阶段任务，并把真实失败轨迹（测试日志）
 作为上下文，而不是只给绿色测试。
+
+当前共 **41** 个任务；新增的两个任务只做了参考解本地 `verify.sh` 验证，尚未刷全量模型基线。

@@ -349,3 +349,61 @@ test("write_docx adds a theme, header, footer page numbers and a cover", async (
     await temp.cleanup();
   }
 });
+
+test("write_docx applies block-level typography overrides", async () => {
+  const temp = await createTempWorkspace();
+  try {
+    await writeDocxTool.execute(
+      {
+        path: "styled.docx",
+        content: [
+          {
+            type: "paragraph",
+            text: "Lead paragraph",
+            color: "#1F4E79",
+            font_family: "Georgia",
+            size_pt: 13,
+            spacing_before_pt: 6,
+            spacing_after_pt: 12,
+            line_spacing: 1.5,
+          },
+          { type: "heading", text: "Headline", level: 2, color: "AA0000", size_pt: 18 },
+          { type: "bullet", text: "Colored bullet", color: "00AA00" },
+        ],
+      },
+      context(temp.root),
+    );
+    const xml = readZipEntries(await readFile(join(temp.root, "styled.docx")))
+      .get("word/document.xml")!
+      .toString("utf8");
+    assert.match(xml, /<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:cs="Georgia"\/>/);
+    assert.match(xml, /<w:color w:val="1F4E79"\/>/);
+    assert.match(xml, /<w:sz w:val="26"\/>/);
+    assert.match(
+      xml,
+      /<w:spacing w:before="120" w:after="240" w:line="360" w:lineRule="auto"\/>/,
+    );
+    assert.match(xml, /<w:color w:val="AA0000"\/>/);
+    assert.match(xml, /<w:sz w:val="36"\/>/);
+    assert.match(xml, /<w:color w:val="00AA00"\/>/);
+    assert.equal(
+      extractDocxText(await readFile(join(temp.root, "styled.docx"))),
+      "Lead paragraph\nHeadline\n• Colored bullet",
+    );
+
+    assert.throws(
+      () => buildDocx([{ type: "paragraph", text: "x", color: "red" }]),
+      /text color must be RRGGBB/,
+    );
+    assert.throws(
+      () => buildDocx([{ type: "paragraph", text: "x", lineSpacing: 9 }]),
+      /line spacing/,
+    );
+    assert.throws(
+      () => buildDocx([{ type: "bullet", text: "x", fontFamily: "Arial\"><w:bad/>" }]),
+      /invalid font family/,
+    );
+  } finally {
+    await temp.cleanup();
+  }
+});

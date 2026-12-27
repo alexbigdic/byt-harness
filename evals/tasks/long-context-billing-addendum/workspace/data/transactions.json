@@ -1,0 +1,8 @@
+[
+  { "id": "T-1001", "type": "sale", "code": "SVC-STD", "amount": 150 },
+  { "id": "T-1002", "type": "sale", "code": "SVC-ENT", "amount": 1000 },
+  { "id": "T-1003", "type": "refund", "code": "SVC-STD", "amount": 100 },
+  { "id": "T-1004", "type": "sale", "code": "SVC-OLD", "amount": 500 },
+  { "id": "T-1005", "type": "sale", "code": "SVC-ENT", "amount": 200 },
+  { "id": "T-1006", "type": "refund", "code": "SVC-ENT", "amount": 600 }
+]

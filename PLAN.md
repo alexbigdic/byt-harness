@@ -593,3 +593,17 @@ PLAN.md
   菜单支持防抖、竞态丢弃、`↑`/`↓`、`Tab`/`Enter` 插入、`Esc` 关闭、鼠标点击与静态安全转义，
   插入后自动补空格且不会误触发 `/api/run`。新增 3 个测试（服务端 1 + 前端 2，共 337 个），
   并用无头 Chrome 验证命令/文件菜单、键盘/点击、转义与布局。
+- [x] M13.121 会话标题置顶与 Web 消息操作 —— 2026-12-27：`SessionStore` 为占位标题从首条用户
+  消息自动生成标题；会话支持 `pinned`（`PATCH /api/sessions/:id`、`byt sessions pin|unpin`、
+  Web 侧栏 ★），列表与搜索置顶优先。Web 助手代码块加 Copy；历史消息支持 Edit/Regenerate，
+  通过 `POST /api/sessions/:id/fork` 的 `atMessage` 创建分支，编辑时显示提示条与 Cancel。
+  新增 4 个测试（存储 2 + 服务端 1 + Web 1，共 341 个）。
+- [x] M13.122 生态与 Office 排版 —— 2026-12-27：`git_change` 新增受权限门控的 `push`
+  （仅允许配置的 remote 名、校验分支、显式 `refs/heads/...`、不强制），新增 1 个使用本地
+  bare remote 的测试；DOCX 文本块新增 `color`/`font_family`/`size_pt`/
+  `spacing_before_pt`/`spacing_after_pt`/`line_spacing` 覆盖及校验，新增 1 个测试（共 343 个）。
+- [x] M13.123 评测扩充 —— 2026-12-27：新增 `long-context-billing-addendum`（`setup.sh`
+  生成约 1 MB 归档日志，末尾计费补充条款为权威规则，需修 `codes/money/report` 三文件并
+  生成精确 `report.json`）与 `cross-file-handler-split`（把 `server.js` 拆到
+  `handlers/{common,users,products,orders}.js` 且行为不变）；两者均用参考解在临时副本
+  跑通 `verify.sh`，任务总数 41。

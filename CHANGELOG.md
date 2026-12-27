@@ -4,6 +4,25 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-27
+
+### Added
+- Web UI message actions: assistant code blocks get a Copy button; loaded history lets
+  you Edit any user message or Regenerate the last answer as a new session branch, with
+  a visible branch banner and cancel action while editing.
+- Session management: placeholder sessions auto-title from their first user message;
+  sessions can be pinned in the Web UI (`★`), via `byt sessions pin|unpin`, and through
+  `PATCH /api/sessions/:id` with `pinned`; pinned sessions sort first in lists and search.
+- Evaluation tasks: `long-context-billing-addendum` requires reading an authoritative
+  addendum at the end of a ~1 MB generated archive and fixing a multi-file billing
+  pipeline; `cross-file-handler-split` requires splitting request handlers into four
+  modules while preserving behavior.
+- `git_change` now supports non-force `push` to a configured remote (current or explicit
+  branch, optional `--set-upstream`).
+- DOCX block typography: paragraphs, headings, bullets and numbered items accept
+  `color`, `font_family`, `size_pt`, `spacing_before_pt`, `spacing_after_pt` and
+  `line_spacing` overrides.
+
 ## [0.87.0] - 2026-12-26
 
 ### Added

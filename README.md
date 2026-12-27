@@ -15,7 +15,7 @@ server, and an embeddable TypeScript library.
 - **Safe by default**: permission modes, a workspace jail, an OS sandbox and a command denylist.
 - **Local-first**: sessions, memory, skills and checkpoints live on your machine.
 - **Model-agnostic**: any OpenAI-compatible endpoint, plus a native Anthropic adapter.
-- **Self-testing**: 39 evaluation tasks and 337 unit/integration tests.
+- **Self-testing**: 41 evaluation tasks and 343 unit/integration tests.
 
 ## Requirements
 
@@ -108,9 +108,14 @@ Reading: `read_file` (text, DOCX/XLSX/PPTX/PDF, sheet selection, large files),
 `list_dir`, `glob`, `grep` (Office/PDF text, big files, all worksheets).
 Writing: `write_file`, `edit_file` (atomic batches, CRLF-aware), `write_docx`,
 `write_xlsx`, `write_pptx`.
+`write_docx` supports page setup, headers/footers/page numbers, covers, images,
+hyperlinks, alignment, theme fonts/colors and per-block `color`, `font_family`, `size_pt`,
+`spacing_before_pt`, `spacing_after_pt` and `line_spacing` typography overrides.
 Execution and orchestration: `run_command` (sandboxed), `subagent` (parallel or
 role-based pipelines), `todo_write`, `use_skill`, `read_tool_output`.
 Web and repo: `fetch_url` (SSRF-guarded), `web_search`, `git_info`, `git_change`, `lsp`.
+`git_change` can stage, commit, or push the current/explicit branch to a configured
+remote (never force-pushes; approval-gated like other writes).
 Memory: `memory_save`, `memory_search`, `memory_forget`.
 Search across the workspace: `workspace_search`.
 
@@ -130,6 +135,10 @@ Modes: `read-only`, `plan`, `ask` (default), `allowlist`, `yolo`.
   clicking a result opens the session.
 - The web composer suggests ranked workspace files after `@` and custom commands after a
   leading `/`; `↑`/`↓` select, `Tab`/`Enter` insert, `Esc` dismisses, and clicking works too.
+- Assistant code blocks have a Copy button. Loaded history offers Edit on user messages
+  and Regenerate on the last answer; both create a new branch instead of altering the
+  original. Sidebar stars pin sessions, and placeholder sessions auto-title from their
+  first user message.
 
 ## Hooks
 
@@ -157,6 +166,7 @@ byt --continue "keep going"        # latest session for this workspace
 byt --resume 071915-2bfe15 "go"    # full id or unique short id
 byt sessions search "rollback"    # full-text search over past sessions
 byt sessions fork <id> --title "branch A" --at 2   # also ⑂ in the web UI
+byt sessions pin <id>             # also ★ in the web UI; unpin to undo
 byt export --latest --output recap.md
 byt undo                          # revert the last file-changing tool call
 ```
@@ -220,13 +230,14 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 337 tests
+pnpm test          # 343 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 ```
 
 Evaluation tasks live in `evals/tasks`; `byt eval --list` shows them and
-`byt eval -j 3` runs them in parallel. The latest full regression passed 39/39.
+`byt eval -j 3` runs them in parallel. There are 41 tasks now (the last full regression
+before these two additions passed 39/39).
 
 ## Security
 

@@ -84,22 +84,29 @@ export const gitInfoTool = defineTool({
 });
 
 const changeSchema = z.object({
-  operation: z.enum(["add", "commit"]).describe("Mutating git operation"),
+  operation: z.enum(["add", "commit", "push"]).describe("Mutating git operation"),
   paths: z.array(z.string()).optional().describe("For add: paths to stage"),
   message: z.string().optional().describe("For commit: commit message"),
+  remote: z.string().optional().describe("For push: remote name to push to (default origin)"),
+  branch: z.string().optional().describe("For push: branch name (default current branch)"),
+  set_upstream: z.boolean().optional().describe("For push: set the upstream tracking branch"),
 });
 
 export const gitChangeTool = defineTool({
   name: "git_change",
   description:
-    "Make a local git change: stage paths (add) or create a commit (commit). " +
-    "Never pushes or touches the network. Requires approval like other writes.",
+    "Make a git change: stage paths (add), create a commit (commit), or push a branch " +
+    "to a configured remote (push; never force-pushes). Requires approval like other writes.",
   readOnly: false,
   parameters: changeSchema,
   permissionKey(input) {
-    return input.operation === "commit"
-      ? `git_change:commit:${(input.message ?? "").split("\n")[0]?.slice(0, 80)}`
-      : `git_change:add:${(input.paths ?? []).join(",")}`;
+    if (input.operation === "commit") {
+      return `git_change:commit:${(input.message ?? "").split("\n")[0]?.slice(0, 80)}`;
+    }
+    if (input.operation === "push") {
+      return `git_change:push:${input.remote ?? "origin"}/${input.branch ?? "current"}`;
+    }
+    return `git_change:add:${(input.paths ?? []).join(",")}`;
   },
   async execute(input, ctx) {
     const cwd = ctx.workspace.root;
@@ -107,6 +114,39 @@ export const gitChangeTool = defineTool({
       if (!input.paths || input.paths.length === 0) throw new ToolError("add requires paths");
       const paths = input.paths.map((path) => ctx.workspace.relative(ctx.workspace.resolve(path)));
       return runGit(cwd, ["add", "--", ...paths]);
+    }
+    if (input.operation === "push") {
+      const remote = (input.remote ?? "origin").trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(remote)) {
+        throw new ToolError("push remote must be a configured remote name");
+      }
+      let branch = input.branch?.trim();
+      if (!branch) {
+        try {
+          const { stdout } = await execFileAsync("git", ["symbolic-ref", "--short", "HEAD"], {
+            cwd,
+            timeout: TIMEOUT_MS,
+            encoding: "utf8",
+          });
+          branch = stdout.trim();
+        } catch {
+          throw new ToolError("push requires a branch when HEAD is detached");
+        }
+      }
+      if (
+        !branch ||
+        !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(branch) ||
+        branch.includes("..") ||
+        branch.includes("//") ||
+        branch.endsWith("/") ||
+        branch.endsWith(".lock")
+      ) {
+        throw new ToolError("push branch must be a valid branch name");
+      }
+      const args = ["push"];
+      if (input.set_upstream) args.push("--set-upstream");
+      args.push(remote, `refs/heads/${branch}:refs/heads/${branch}`);
+      return runGit(cwd, args);
     }
     const message = input.message?.trim();
     if (!message) throw new ToolError("commit requires a message");

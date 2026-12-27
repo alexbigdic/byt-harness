@@ -98,6 +98,20 @@ test("byt sessions renames and deletes by short id", async () => {
     assert.match(renamed.stdout, /Renamed/);
     assert.equal((await store.loadMeta(meta.id)).title, "after rename");
 
+    const other = await store.create({ workspace: process.cwd(), model: "m", title: "newer other" });
+    const pinned = run("pin", shortId(meta.id));
+    assert.equal(pinned.status, 0, pinned.stderr);
+    assert.match(pinned.stdout, /Pinned/);
+    const top = run("--limit", "1");
+    assert.equal(top.status, 0, top.stderr);
+    assert.match(top.stdout, /★ .*after rename/);
+    assert.ok(!top.stdout.includes(shortId(other.id)));
+    const unpinned = run("unpin", shortId(meta.id));
+    assert.equal(unpinned.status, 0, unpinned.stderr);
+    assert.match(unpinned.stdout, /Unpinned/);
+    assert.equal((await store.loadMeta(meta.id)).pinned, undefined);
+    assert.equal(run("pin").status, 2);
+
     const deleted = run("delete", shortId(meta.id));
     assert.equal(deleted.status, 0, deleted.stderr);
     assert.match(deleted.stdout, /Deleted/);

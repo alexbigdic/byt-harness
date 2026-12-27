@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { buildDocx, type DocxBlock, type DocxImageBlock } from "../office/docx-write.js";
+import { buildDocx, type DocxBlock } from "../office/docx-write.js";
 import { imageInfo } from "../office/image-size.js";
 import { atomicWrite } from "./fs.js";
 import { defineTool, ToolError, type ToolContext } from "./types.js";
@@ -23,20 +23,67 @@ const imageBlockSchema = z.object({
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
+const textFormatShape = {
+  color: z.string().regex(/^#?[0-9A-Fa-f]{6}$/).optional().describe("Text color, RRGGBB"),
+  font_family: z.string().min(1).max(64).optional().describe("Font family for this block"),
+  size_pt: z.number().min(6).max(48).optional().describe("Font size in points"),
+  spacing_before_pt: z.number().min(0).max(144).optional().describe("Space before paragraph in points"),
+  spacing_after_pt: z.number().min(0).max(144).optional().describe("Space after paragraph in points"),
+  line_spacing: z.number().min(0.5).max(4).optional().describe("Line spacing multiple, e.g. 1.5"),
+};
+
+type ToolTextFormat = {
+  color?: string;
+  font_family?: string;
+  size_pt?: number;
+  spacing_before_pt?: number;
+  spacing_after_pt?: number;
+  line_spacing?: number;
+};
+
 type ToolImageBlock = z.infer<typeof imageBlockSchema>;
-type ToolDocxBlock = Exclude<DocxBlock, DocxImageBlock> | ToolImageBlock;
+type ToolDocxBlock =
+  | ({ type: "paragraph"; text: string; align?: "left" | "center" | "right" | "justify" } & ToolTextFormat)
+  | ({
+      type: "heading";
+      text: string;
+      level?: 1 | 2 | 3 | 4 | 5 | 6;
+      align?: "left" | "center" | "right" | "justify";
+    } & ToolTextFormat)
+  | ({ type: "bullet"; text: string; level?: number } & ToolTextFormat)
+  | ({ type: "numbered"; text: string; number?: number } & ToolTextFormat)
+  | { type: "table"; rows: string[][]; header?: boolean }
+  | { type: "rule" }
+  | { type: "page_break" }
+  | ToolImageBlock;
 
 const blockSchema: z.ZodType<ToolDocxBlock> = z.lazy(() =>
   z.discriminatedUnion("type", [
-    z.object({ type: z.literal("paragraph"), text: z.string(), align: alignSchema.optional() }),
+    z.object({
+      type: z.literal("paragraph"),
+      text: z.string(),
+      align: alignSchema.optional(),
+      ...textFormatShape,
+    }),
     z.object({
       type: z.literal("heading"),
       text: z.string(),
       level: headingLevel.optional(),
       align: alignSchema.optional(),
+      ...textFormatShape,
     }),
-    z.object({ type: z.literal("bullet"), text: z.string(), level: z.number().int().min(0).max(4).optional() }),
-    z.object({ type: z.literal("numbered"), text: z.string(), number: z.number().int().min(1).optional() }),
+    z.object({
+      type: z.literal("bullet"),
+      text: z.string(),
+      level: z.number().int().min(0).max(4).optional(),
+      ...textFormatShape,
+    }),
+    z.object({
+      type: z.literal("numbered"),
+      text: z.string(),
+      number: z.number().int().min(1).optional(),
+      ...textFormatShape,
+    }),
     z.object({
       type: z.literal("table"),
       rows: z.array(z.array(z.string())).min(1),
@@ -122,6 +169,8 @@ export const writeDocxTool = defineTool({
     "{type:'bullet', text, level?}, {type:'numbered', text, number?}, " +
     "{type:'table', rows:string[][], header?}, {type:'paragraph', text, align?}, " +
     "{type:'rule'}, {type:'page_break'}, {type:'image', path, width_inches?, height_inches?, alt?, align?}. " +
+    "paragraph/heading/bullet/numbered accept optional color, font_family, size_pt, " +
+    "spacing_before_pt, spacing_after_pt and line_spacing typography overrides. " +
     "Page setup can be changed with page: {margin_inches?, orientation?, width_inches?, height_inches?}.",
   readOnly: false,
   parameters: schema,
@@ -183,7 +232,29 @@ export const writeDocxTool = defineTool({
 });
 
 async function toBuilderBlock(block: ToolDocxBlock, ctx: ToolContext): Promise<DocxBlock> {
-  if (block.type !== "image") return block;
+  if (block.type !== "image") {
+    if (block.type === "table" || block.type === "rule" || block.type === "page_break") {
+      return block;
+    }
+    const formatting = {
+      ...(block.color !== undefined ? { color: block.color } : {}),
+      ...(block.font_family !== undefined ? { fontFamily: block.font_family } : {}),
+      ...(block.size_pt !== undefined ? { sizePt: block.size_pt } : {}),
+      ...(block.spacing_before_pt !== undefined ? { spacingBeforePt: block.spacing_before_pt } : {}),
+      ...(block.spacing_after_pt !== undefined ? { spacingAfterPt: block.spacing_after_pt } : {}),
+      ...(block.line_spacing !== undefined ? { lineSpacing: block.line_spacing } : {}),
+    };
+    switch (block.type) {
+      case "paragraph":
+        return { type: "paragraph", text: block.text, align: block.align, ...formatting };
+      case "heading":
+        return { type: "heading", text: block.text, level: block.level, align: block.align, ...formatting };
+      case "bullet":
+        return { type: "bullet", text: block.text, level: block.level, ...formatting };
+      case "numbered":
+        return { type: "numbered", text: block.text, number: block.number, ...formatting };
+    }
+  }
   const abs = ctx.workspace.resolve(block.path);
   const info = await stat(abs).catch(() => null);
   if (info === null || !info.isFile()) throw new ToolError(`Image not found: ${block.path}`);

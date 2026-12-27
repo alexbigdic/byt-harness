@@ -12,6 +12,8 @@ export interface SessionMeta {
   workspace: string;
   model: string;
   title: string;
+  /** Pinned sessions sort first in lists and searches. */
+  pinned?: boolean;
 }
 
 export interface LoadedSession {
@@ -95,6 +97,12 @@ export class SessionStore {
   async append(id: string, message: ChatMessage): Promise<void> {
     const line = JSON.stringify({ ts: new Date().toISOString(), message });
     await appendFile(join(this.dir(id), "transcript.jsonl"), `${line}\n`, "utf8");
+    if (message.role === "user" && typeof message.content === "string" && message.content.trim() !== "") {
+      const meta = await this.loadMeta(id).catch(() => null);
+      if (meta && PLACEHOLDER_TITLES.has(meta.title.trim().toLowerCase())) {
+        await this.writeMeta({ ...meta, title: deriveSessionTitle(message.content) });
+      }
+    }
   }
 
   async load(id: string): Promise<LoadedSession> {
@@ -143,6 +151,9 @@ export class SessionStore {
       typeof parsed.model !== "string" ||
       typeof parsed.title !== "string"
     ) {
+      throw new Error(`invalid session metadata: ${id}`);
+    }
+    if (parsed.pinned !== undefined && typeof parsed.pinned !== "boolean") {
       throw new Error(`invalid session metadata: ${id}`);
     }
     return parsed as SessionMeta;
@@ -222,9 +233,8 @@ export class SessionStore {
   ): Promise<SessionSearchHit[]> {
     const terms = [...new Set(tokenize(query))];
     if (terms.length === 0) return [];
-    const metas = (await this.list())
+    const metas = sortSessions(await this.list())
       .filter((meta) => options.workspace === undefined || meta.workspace === options.workspace)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, options.maxSessions ?? 300);
 
     const documents: Array<{
@@ -283,7 +293,12 @@ export class SessionStore {
         messageIndex: best.index,
       });
     }
-    hits.sort((a, b) => b.score - a.score || b.meta.updatedAt.localeCompare(a.meta.updatedAt));
+    hits.sort(
+      (a, b) =>
+        Number(Boolean(b.meta.pinned)) - Number(Boolean(a.meta.pinned)) ||
+        b.score - a.score ||
+        b.meta.updatedAt.localeCompare(a.meta.updatedAt),
+    );
     return hits.slice(0, Math.max(1, Math.min(50, options.limit ?? 10)));
   }
 
@@ -335,6 +350,16 @@ export class SessionStore {
     return updated;
   }
 
+  /** Pin or unpin a session without changing its recency timestamp. */
+  async setPinned(id: string, pinned: boolean): Promise<SessionMeta> {
+    const meta = await this.loadMeta(id);
+    const updated: SessionMeta = { ...meta };
+    if (pinned) updated.pinned = true;
+    else delete updated.pinned;
+    await this.writeMeta(updated);
+    return updated;
+  }
+
   async remove(id: string): Promise<void> {
     await this.loadMeta(id);
     await rm(this.dir(id), { recursive: true, force: true });
@@ -351,6 +376,40 @@ export class SessionStore {
     await writeFile(temp, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
     await rename(temp, path);
   }
+}
+
+const PLACEHOLDER_TITLES = new Set([
+  "untitled",
+  "interactive chat",
+  "tui chat",
+  "web session",
+  "new chat",
+  "new session",
+]);
+
+/** Turn the first user message into a short, single-line session title. */
+export function deriveSessionTitle(text: string, limit = 60): string {
+  const first = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+  const clean = (first ?? "")
+    .replace(/[`*_>#]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "untitled";
+  if (limit <= 1) return clean.slice(0, Math.max(1, limit));
+  return clean.length > limit ? `${clean.slice(0, limit - 1).trimEnd()}…` : clean;
+}
+
+/** Pinned sessions first, then newest updatedAt first. */
+export function sortSessions(metas: SessionMeta[]): SessionMeta[] {
+  return [...metas].sort(
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      b.updatedAt.localeCompare(a.updatedAt),
+  );
 }
 
 function bestSnippet(

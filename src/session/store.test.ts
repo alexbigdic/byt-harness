@@ -3,7 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AmbiguousSessionError, SessionNotFoundError, SessionStore, shortId } from "./store.js";
+import {
+  AmbiguousSessionError,
+  SessionNotFoundError,
+  SessionStore,
+  deriveSessionTitle,
+  shortId,
+  sortSessions,
+} from "./store.js";
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "byt-session-"));
@@ -152,6 +159,59 @@ test("forks a session, optionally truncated, without touching the source", async
 
     await assert.rejects(() => store.fork(source.id, { atMessage: -1 }), /non-negative/);
     await assert.rejects(() => store.fork(source.id, { atMessage: 1.5 }), /non-negative/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("auto-titles placeholder sessions from the first user message", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const auto = await store.create({ workspace: "/w", model: "m", title: "web session" });
+    await store.append(auto.id, { role: "assistant", content: "ready" });
+    assert.equal((await store.loadMeta(auto.id)).title, "web session");
+    await store.append(auto.id, {
+      role: "user",
+      content: "\n  Fix the **parser** bug please\nand add tests",
+    });
+    assert.equal((await store.loadMeta(auto.id)).title, "Fix the parser bug please");
+    await store.append(auto.id, { role: "user", content: "second request" });
+    assert.equal((await store.loadMeta(auto.id)).title, "Fix the parser bug please");
+
+    const custom = await store.create({ workspace: "/w", model: "m", title: "My plan" });
+    await store.append(custom.id, { role: "user", content: "Do something else" });
+    assert.equal((await store.loadMeta(custom.id)).title, "My plan");
+    assert.equal(deriveSessionTitle("a".repeat(80)), `${"a".repeat(59)}…`);
+    assert.equal(deriveSessionTitle("   "), "untitled");
+    const path = join(root, auto.id, "meta.json");
+    writeFileSync(path, JSON.stringify({ ...(await store.loadMeta(auto.id)), pinned: "yes" }));
+    await assert.rejects(() => store.loadMeta(auto.id), /invalid session metadata/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pins sessions, persists via meta.json and sorts pinned first", async () => {
+  const root = tempRoot();
+  try {
+    const store = new SessionStore(root);
+    const older = await store.create({ workspace: "/w", model: "m", title: "older" });
+    await store.setPinned(older.id, true);
+    const newer = await store.create({ workspace: "/w", model: "m", title: "newer" });
+    assert.equal((await store.loadMeta(older.id)).pinned, true);
+    const ordered = sortSessions(await store.list());
+    assert.deepEqual(ordered.map((meta) => meta.title), ["older", "newer"]);
+    assert.equal(ordered[0]?.pinned, true);
+
+    const renamed = await store.rename(older.id, "renamed pinned");
+    assert.equal(renamed.pinned, true);
+    const unpinned = await store.setPinned(older.id, false);
+    assert.equal(unpinned.pinned, undefined);
+    assert.equal("pinned" in unpinned, false);
+    assert.equal("pinned" in (await store.loadMeta(older.id)), false);
+    assert.deepEqual(sortSessions(await store.list()).map((meta) => meta.title), ["renamed pinned", "newer"]);
+    assert.equal(newer.pinned, undefined);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

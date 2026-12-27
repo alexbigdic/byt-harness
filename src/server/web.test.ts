@@ -181,12 +181,12 @@ test("web UI searches sessions and renders matching snippets", () => {
   assert.match(WEB_UI, /excerpt\.className = 'snippet'; excerpt\.textContent = String\(snippet\)/);
   assert.match(WEB_UI, /No matching sessions/);
   assert.match(WEB_UI, /function clearSearch\(\)/);
-  assert.match(WEB_UI, /clearSearch\(\);\s+const meta = await r\.json\(\)/);
+  assert.match(WEB_UI, /clearSearch\(\); clearEdit\(\);\s+const meta = await r\.json\(\)/);
   assert.match(WEB_UI, /if \(seq !== searchSeq \|\| query !== searchQuery\) return \[\]/);
   assert.match(WEB_UI, /setTimeout\(\(\) => \{ searchTimer = null; void sessions\(\); \}, 180\)/);
   assert.match(WEB_UI, /addEventListener\('input', onSessionSearch\)/);
   assert.match(WEB_UI, /li \.snippet\{display:block;width:100%/);
-  assert.match(WEB_UI, /row\.className = 'session-row';\s+row\.append\(label, rename, fork, remove\)/);
+  assert.match(WEB_UI, /row\.className = 'session-row';\s+row\.append\(label, pin, rename, fork, remove\)/);
   assert.match(WEB_UI, /#sessions \.session-row\{display:flex;align-items:center;gap:4px;min-width:0\}/);
   assert.match(WEB_UI, /button\.mini\{width:auto;margin:0;flex:0 0 auto/);
 });
@@ -305,4 +305,38 @@ test("web UI wires suggestion autocomplete into the composer", () => {
   assert.match(WEB_UI, /addEventListener\('input', updateSuggestions\)/);
   assert.match(WEB_UI, /await loadCommands\(\);/);
   assert.match(WEB_UI, /\.suggestions \.suggestion\{display:flex;align-items:center;width:100%/);
+});
+
+test("web UI supports code copy, message edit/regenerate and pinned sessions", () => {
+  assert.match(WEB_UI, /\.md pre\.code\{position:relative;/);
+  assert.match(WEB_UI, /\.md pre\.code \.copy-code\{position:absolute;top:6px;right:6px/);
+  assert.match(WEB_UI, /function decorateCodeBlocks\(root\)/);
+  assert.match(WEB_UI, /button\.className = 'copy-code'; button\.textContent = 'Copy'/);
+  assert.match(WEB_UI, /decorateCodeBlocks\(assistantBlock\)/);
+  assert.match(WEB_UI, /decorateCodeBlocks\(block\)/);
+  assert.match(WEB_UI, /async function copyText\(text\)/);
+  assert.match(WEB_UI, /navigator\.clipboard && navigator\.clipboard\.writeText/);
+  assert.match(WEB_UI, /document\.execCommand\('copy'\)/);
+  assert.match(WEB_UI, /event\.target\.closest\('button\.copy-code'\)/);
+  assert.match(WEB_UI, /target\.textContent = ok \? 'Copied' : 'Copy failed'/);
+
+  assert.match(WEB_UI, /id="edit-banner" class="edit-banner hidden"/);
+  assert.match(WEB_UI, /id="edit-cancel"/);
+  assert.match(WEB_UI, /\$\('edit-cancel'\)\.onclick = cancelEdit/);
+  assert.match(WEB_UI, /function beginEdit\(sessionId, atMessage, message\)/);
+  assert.match(WEB_UI, /label: 'Edit', title: 'Edit this message and resend as a branch'/);
+  assert.match(WEB_UI, /label: 'Regenerate'/);
+  assert.match(WEB_UI, /onClick: \(\) => beginEdit\(id, index, m\)/);
+  assert.match(WEB_UI, /branchAndRun\(id, lastUserBefore, target\.content \|\| '', target\.images \|\| \[\]\)/);
+  assert.match(WEB_UI, /async function branchAndRun\(sourceId, atMessage, promptText, images\)/);
+  assert.match(WEB_UI, /async function forkSessionAt\(sourceId, atMessage\)/);
+  assert.match(WEB_UI, /body: JSON\.stringify\(\{atMessage\}\)/);
+  assert.match(WEB_UI, /if \(editing\) \{\s+const target = editing;\s+setStatus\('creating branch…'\)/);
+
+  assert.match(WEB_UI, /button\.mini\.pinned\{color:#f0c86a;opacity:1\}/);
+  assert.match(WEB_UI, /pin\.textContent = s\.pinned \? '★' : '☆'/);
+  assert.match(WEB_UI, /void togglePin\(s\)/);
+  assert.match(WEB_UI, /body: JSON\.stringify\(\{pinned: !s\.pinned\}\)/);
+  assert.match(WEB_UI, /row\.append\(label, pin, rename, fork, remove\)/);
+  assert.match(WEB_UI, /async function togglePin\(s\)/);
 });

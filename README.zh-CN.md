@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**39 个评测任务；337 个测试全绿**
+当前进度：**41 个评测任务；343 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -17,11 +17,11 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
   `todo_write`、`subagent`、`use_skill`、`read_tool_output`；Office 读写
   （DOCX/XLSX/PPTX）与 PDF 文本提取。
 - **会话**：持久化、`--continue`、`--resume`（短 ID 前缀）、`byt sessions`、
-  `byt export`（Markdown）、trace/replay。
+  自动标题、收藏置顶（`byt sessions pin|unpin`）、`byt export`（Markdown）、trace/replay。
 - **安全**：权限模式（read-only/plan/ask/allowlist/yolo）、工作区 jail、命令 denylist、
   macOS seatbelt / Linux bwrap 沙箱。
-- **工程化**：39 个评测任务（可并行）、`byt doctor`、`byt init`、337 个测试。
-- **Web UI**：实时流、会话历史与审批框都会把 `write_file`/`edit_file` 渲染成带增删配色的 diff；侧栏搜索框按消息内容检索会话并显示命中片段。
+- **工程化**：41 个评测任务（可并行）、`byt doctor`、`byt init`、343 个测试。
+- **Web UI**：实时流、会话历史与审批框都会把 `write_file`/`edit_file` 渲染成带增删配色的 diff；侧栏搜索框按消息内容检索会话并显示命中片段；代码块可一键复制；历史消息支持 Edit 与 Regenerate（发送时自动创建分支），会话可点 ★ 置顶并自动取首条消息作为标题。
 - **Web 输入补全**：输入框键入 `@` 会按相关度提示工作区文件，行首 `/` 会提示自定义命令；`↑`/`↓` 选择、`Tab`/`Enter` 插入、`Esc` 关闭，也支持鼠标点击。
 - **TUI 文件选择器**：`Ctrl+P` 打开可过滤的工作区文件列表，`↑`/`↓` 或 `Tab` 选择，`Enter` 在光标处插入 `@路径`；从已有 `@` 补全词打开时原地替换。
 
@@ -37,14 +37,14 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 不足：
 
 - 图像输入支持命令行 `--image` 与 Web UI 的粘贴/拖拽/选择；Web 访问仅通过显式工具（`fetch_url` / `web_search`，需审批且受 SSRF 防护），`run_command` 仍默认无网络，`web_search` 依赖 DuckDuckGo 可达性。
-- 编辑器集成通过 ACP（`byt acp`，Zed 等）与 LSP 工具（`--lsp <ext>=<command>`）实现，暂无自研 IDE 插件；git 提供结构化只读查询与本地 add/commit（不 push）；多 agent 编排为 `subagent`（可并行 2-4 个）。
-- Office 写出以结构正确为主，缺少精细排版；生态与打磨不如成熟产品。
+- 编辑器集成通过 ACP（`byt acp`，Zed 等）与 LSP 工具（`--lsp <ext>=<command>`）实现，暂无自研 IDE 插件；git 提供结构化只读查询与 add/commit/push（不强制推送）；多 agent 编排为 `subagent`（可并行 2-4 个）。
+- Office 写出支持主题、块级字体/颜色/字号/段距/行距、XLSX 样式与列宽、PPTX 主题，但不做 Word 分栏、脚注等复杂版式；生态与打磨仍不及成熟产品。
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test        # 337 个测试
+pnpm test        # 343 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -106,6 +106,9 @@ Provider 会对 429、5xx 和初始网络失败做指数退避重试（默认 2 
 段落文本里的 `[label](https://…)` 会变成真正的 Word 超链接；可生成标题、列表、表格、
 分隔线、对齐文本、分页符、超链接和图片；
 纯文本输入保持向后兼容。自动编号会按连续编号块递增，遇到其他块重置。
+`paragraph`/`heading`/`bullet`/`numbered` 还支持块级排版覆盖：`color`、`font_family`、
+`size_pt`、`spacing_before_pt`、`spacing_after_pt`、`line_spacing`；文档级 `theme` 可设置
+默认字体、字号与标题颜色。
 
 `read_file` 直接支持 `.docx`、`.xlsx` 与 `.pptx`：DOCX 提取段落文本，XLSX 提取第一个
 工作表为制表符分隔文本，PPTX 按页提取标题/正文；无需额外 Python/Office 依赖，
@@ -595,10 +598,11 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 39 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+当前 41 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
-PPTX 表格/备注/嵌套项目符号，以及 DOCX/XLSX/PPTX 读取与创建。
+PPTX 表格/备注/嵌套项目符号、长文档末尾权威计费规则修复（`long-context-billing-addendum`）、
+跨文件 handler 拆分（`cross-file-handler-split`），以及 DOCX/XLSX/PPTX 读取与创建。
 当前测试模型：**SubQ Savant 1.4 Free**（`subq-savant-1.4-free`）：2026-12-17 全量 38/38 通过，
 1,753,417 tokens，470.3s（`-j 3` 并行，seatbelt 沙箱下）。
 历史基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：38/38 通过，

@@ -32,12 +32,16 @@ li.empty{cursor:default}li .snippet{display:block;width:100%;color:var(--muted);
 #session-search{width:100%;margin-bottom:8px;flex:0 0 auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 8px;font:12px inherit}
 #session-search:focus{outline:none;border-color:var(--accent)}
 button.mini{width:auto;margin:0;flex:0 0 auto;padding:1px 5px;font-size:11px;line-height:16px;border-radius:4px;opacity:.55}
+button.mini.pinned{color:#f0c86a;opacity:1}
 li:hover button.mini{opacity:1}button.mini.danger:hover{border-color:#e5484d;color:#e5484d}
 section.chat{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px;gap:10px;overflow:hidden}
 #output{flex:1;min-height:0;white-space:pre-wrap;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
 #prompt{width:100%;height:96px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 inherit}
 .row{display:flex;gap:8px;align-items:center}button{background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
 button.primary{background:var(--accent);color:#07101f;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}
+.edit-banner{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #d4a72c;border-radius:6px;background:#241f12;color:#f0c86a;font-size:12px}
+.edit-banner.hidden{display:none}
+.edit-banner button{margin-left:auto;padding:2px 8px;font-size:11px;line-height:16px}
 .suggestions{display:flex;flex-direction:column;gap:2px;max-height:170px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px}
 .suggestions.hidden{display:none}
 .suggestions .suggestion{display:flex;align-items:center;width:100%;margin:0;padding:5px 8px;border:0;border-radius:5px;background:transparent;text-align:left;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text)}
@@ -53,7 +57,12 @@ button.primary{background:var(--accent);color:#07101f;border-color:var(--accent)
 .md{white-space:pre-wrap}
 .md h1,.md h2,.md h3,.md h4{margin:.4em 0 .2em;font-size:1.05em;line-height:1.3}
 .md p{margin:.25em 0}
-.md pre.code{background:#0d1015;border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;white-space:pre}
+.md pre.code{position:relative;background:#0d1015;border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;white-space:pre}
+.md pre.code .copy-code{position:absolute;top:6px;right:6px;padding:2px 7px;font-size:11px;line-height:16px;border:1px solid var(--line);border-radius:5px;background:#171a21;color:var(--muted);opacity:.75}
+.md pre.code .copy-code:hover{opacity:1;color:var(--text)}
+.msg-actions{display:flex;gap:6px;margin:2px 0 10px}
+.msg-actions .msg-btn{padding:1px 7px;font-size:11px;line-height:17px;border-radius:5px;background:#242a36;color:var(--muted)}
+.msg-actions .msg-btn:hover{color:var(--text);border-color:var(--accent)}
 .md code{background:#0d1015;border-radius:4px;padding:0 3px;font-family:ui-monospace,Menlo,monospace}
 .md pre.code code{background:none;padding:0}
 .md ul,.md ol{margin:.25em 0;padding-left:20px}
@@ -107,6 +116,7 @@ pre.diff .dline.meta{color:#b8c0cf}
 <div class="composer" id="composer">
 <div id="approval" class="approval hidden"></div>
 <div id="previews"></div>
+<div id="edit-banner" class="edit-banner hidden"><span id="edit-label">Editing an earlier message · sending creates a branch</span><button id="edit-cancel" type="button">Cancel</button></div>
 <div id="suggestions" class="suggestions hidden" role="listbox" aria-label="Suggestions"></div>
 <textarea id="prompt" placeholder="Ask byt to inspect or change the workspace… (@ files, / commands)"></textarea>
 <div class="hint">Enter 发送 · Shift+Enter 换行 · @ 文件 · / 命令 · 可粘贴或拖拽图片</div>
@@ -127,6 +137,7 @@ let searchQuery = '', searchTimer = null, searchSeq = 0;
 let availableCommands = [];
 let suggestionItems = [], suggestionKind = null, suggestionIndex = 0;
 let suggestionStart = 0, suggestionEnd = 0, suggestionSeq = 0, suggestionTimer = null;
+let editing = null;
 function addFiles(files) {
   for (const file of files) {
     if (pendingImages.length >= MAX_IMAGES) { setStatus('at most ' + MAX_IMAGES + ' images'); break; }
@@ -296,6 +307,87 @@ function parseArgs(raw) {
     return {};
   }
 }
+function decorateCodeBlocks(root) {
+  if (!root) return;
+  root.querySelectorAll('pre.code').forEach((pre) => {
+    if (pre.querySelector('button.copy-code')) return;
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'copy-code'; button.textContent = 'Copy'; button.title = 'Copy code';
+    pre.appendChild(button);
+  });
+}
+async function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (error) {}
+  }
+  const area = document.createElement('textarea');
+  area.value = text; area.style.position = 'fixed'; area.style.opacity = '0';
+  document.body.appendChild(area); area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (error) {}
+  area.remove();
+  return ok;
+}
+function appendMessageActions(actions) {
+  const row = document.createElement('div'); row.className = 'msg-actions';
+  for (const action of actions) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'msg-btn';
+    button.textContent = action.label; button.title = action.title || action.label;
+    button.disabled = Boolean(controller);
+    button.onclick = () => { if (!controller) action.onClick(); };
+    row.appendChild(button);
+  }
+  out.appendChild(row);
+}
+function clearEdit() {
+  editing = null;
+  const banner = $('edit-banner');
+  if (banner) banner.classList.add('hidden');
+}
+function cancelEdit() {
+  clearEdit();
+  $('prompt').value = '';
+  pendingImages = [];
+  renderPreviews();
+  hideSuggestions();
+}
+function beginEdit(sessionId, atMessage, message) {
+  if (controller) return;
+  editing = {sessionId, atMessage};
+  const promptBox = $('prompt');
+  promptBox.value = String(message.content || '');
+  promptBox.setSelectionRange(promptBox.value.length, promptBox.value.length);
+  pendingImages = (message.images || []).map((image, index) => ({name: 'image-' + (index + 1), dataUrl: image.url}));
+  renderPreviews(); hideSuggestions();
+  $('edit-label').textContent = 'Editing message #' + (atMessage + 1) + ' · sending creates a branch';
+  $('edit-banner').classList.remove('hidden');
+  promptBox.focus();
+  setStatus('editing message · sending creates a branch');
+}
+async function forkSessionAt(sourceId, atMessage) {
+  const r = await apiFetch('/api/sessions/' + encodeURIComponent(sourceId) + '/fork', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({atMessage}),
+  });
+  if (!r.ok) { setStatus('fork failed: HTTP ' + r.status); return null; }
+  return r.json();
+}
+async function branchAndRun(sourceId, atMessage, promptText, images) {
+  if (controller) return;
+  setStatus('creating branch…');
+  const meta = await forkSessionAt(sourceId, atMessage);
+  if (!meta) return;
+  await openSession(meta.id);
+  $('prompt').value = String(promptText || '');
+  pendingImages = (images || []).map((image, index) => ({
+    name: 'image-' + (index + 1),
+    dataUrl: typeof image === 'string' ? image : image.url,
+  }));
+  renderPreviews();
+  await send();
+}
 function linkify(escaped) {
   let out = ''; let rest = escaped;
   for (;;) {
@@ -381,13 +473,13 @@ function appendAssistant(text) {
   if (renderTimer) return;
   renderTimer = setTimeout(() => {
     renderTimer = null;
-    if (assistantBlock) assistantBlock.innerHTML = renderMarkdown(assistantText);
+    if (assistantBlock) { assistantBlock.innerHTML = renderMarkdown(assistantText); decorateCodeBlocks(assistantBlock); }
     if (nearBottom()) out.scrollTop = out.scrollHeight;
   }, 80);
 }
 function finishAssistant() {
   if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
-  if (assistantBlock) assistantBlock.innerHTML = renderMarkdown(assistantText);
+  if (assistantBlock) { assistantBlock.innerHTML = renderMarkdown(assistantText); decorateCodeBlocks(assistantBlock); }
   assistantBlock = null; assistantText = '';
 }
 function nearBottom() { return out.scrollHeight - out.scrollTop - out.clientHeight < 80; }
@@ -474,8 +566,13 @@ function sessionItem(s, snippet) {
   fork.onclick = (e) => { e.stopPropagation(); void forkSession(s); };
   const remove = document.createElement('button'); remove.className = 'mini danger'; remove.textContent = '×'; remove.title = 'Delete session';
   remove.onclick = (e) => { e.stopPropagation(); void deleteSession(s); };
+  const pin = document.createElement('button');
+  pin.className = 'mini' + (s.pinned ? ' pinned' : '');
+  pin.textContent = s.pinned ? '★' : '☆';
+  pin.title = s.pinned ? 'Unpin session' : 'Pin session';
+  pin.onclick = (e) => { e.stopPropagation(); void togglePin(s); };
   const row = document.createElement('div'); row.className = 'session-row';
-  row.append(label, rename, fork, remove);
+  row.append(label, pin, rename, fork, remove);
   li.appendChild(row);
   if (snippet) {
     const excerpt = document.createElement('span'); excerpt.className = 'snippet'; excerpt.textContent = String(snippet);
@@ -637,6 +734,16 @@ async function loadCommands() {
     availableCommands = [];
   }
 }
+async function togglePin(s) {
+  const r = await apiFetch('/api/sessions/' + encodeURIComponent(s.id), {
+    method: 'PATCH',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({pinned: !s.pinned}),
+  });
+  if (!r.ok) { setStatus('pin failed: HTTP ' + r.status); return; }
+  setStatus((s.pinned ? 'unpinned ' : 'pinned ') + shortId(s.id));
+  await sessions();
+}
 async function renameSession(s) {
   const title = prompt('New title', s.title);
   if (title === null) return;
@@ -666,6 +773,7 @@ async function deleteSession(s) {
   await sessions();
 }
 async function openSession(id) {
+  clearEdit();
   rememberSession(id);
   finishAssistant();
   out.textContent = '';
@@ -675,19 +783,41 @@ async function openSession(id) {
     const r = await apiFetch('/api/sessions/' + encodeURIComponent(id));
     if (!r.ok) { setStatus('cannot load session'); return; }
     const data = await r.json();
-    for (const m of data.messages || []) {
+    const messages = data.messages || [];
+    let lastAssistant = -1;
+    for (let index = 0; index < messages.length; index += 1) {
+      if (messages[index].role === 'assistant') lastAssistant = index;
+    }
+    let lastUserBefore = -1;
+    if (lastAssistant !== -1) {
+      for (let index = lastAssistant - 1; index >= 0; index -= 1) {
+        if (messages[index].role === 'user') { lastUserBefore = index; break; }
+      }
+    }
+    for (let index = 0; index < messages.length; index += 1) {
+      const m = messages[index];
       if (m.role === 'user') {
         line('You:\\n');
         for (const image of m.images || []) imageThumb(image.url, 'attached image');
-        line(String(m.content || '') + '\\n\\n');
+        line(String(m.content || '') + '\\n');
+        appendMessageActions([{label: 'Edit', title: 'Edit this message and resend as a branch', onClick: () => beginEdit(id, index, m)}]);
       } else if (m.role === 'assistant') {
         if (m.content) {
           const block = document.createElement('div'); block.className = 'md';
           block.innerHTML = renderMarkdown(String(m.content));
+          decorateCodeBlocks(block);
           out.appendChild(block); out.appendChild(document.createTextNode('\\n'));
         }
         for (const call of m.tool_calls || []) {
           appendToolCall(call.function.name, parseArgs(call.function.arguments));
+        }
+        if (index === lastAssistant && lastUserBefore !== -1) {
+          const target = messages[lastUserBefore];
+          appendMessageActions([{
+            label: 'Regenerate',
+            title: 'Re-run this prompt in a new branch',
+            onClick: () => { void branchAndRun(id, lastUserBefore, target.content || '', target.images || []); },
+          }]);
         }
       } else if (m.role === 'tool' && m.content) {
         line((m.name ? '✓ ' + m.name : '✓ tool') + ': ' + String(m.content).slice(0, 1000) + '\\n\\n');
@@ -700,7 +830,7 @@ async function openSession(id) {
 async function createSession() {
   const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
   if (!r.ok) { setStatus('cannot create session'); return; }
-  clearSearch();
+  clearSearch(); clearEdit();
   const meta = await r.json(); rememberSession(meta.id); out.textContent = ''; resetTokens(); setStatus('session ' + session); sessions();
 }
 function showApproval(value) {
@@ -757,6 +887,14 @@ function handleChunk(chunk) {
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
+  if (editing) {
+    const target = editing;
+    setStatus('creating branch…');
+    const meta = await forkSessionAt(target.sessionId, target.atMessage);
+    if (!meta) return;
+    clearEdit();
+    await openSession(meta.id);
+  }
   const activeId = session || document.querySelector('#sessions li.active')?.dataset.id || null;
   if (activeId) rememberSession(activeId);
   finishAssistant();
@@ -781,6 +919,18 @@ async function send() {
   finally { controller = null; $('send').disabled = false; $('stop').disabled = true; }
 }
 $('send').onclick = send;
+$('edit-cancel').onclick = cancelEdit;
+out.addEventListener('click', (event) => {
+  const target = event.target && event.target.closest ? event.target.closest('button.copy-code') : null;
+  if (!target) return;
+  const code = target.parentElement ? target.parentElement.querySelector('code') : null;
+  const text = code ? code.textContent : '';
+  void copyText(text).then((ok) => {
+    target.textContent = ok ? 'Copied' : 'Copy failed';
+    setStatus(ok ? 'copied code' : 'copy failed');
+    setTimeout(() => { target.textContent = 'Copy'; }, 1200);
+  });
+});
 $('attach').onclick = () => $('files').click();
 $('files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
 $('prompt').addEventListener('paste', (e) => {

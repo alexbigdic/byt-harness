@@ -9,7 +9,7 @@ import { discoverCommands, expandCommand, matchCommand } from "../commands.js";
 import { expandMentions } from "../mentions.js";
 import { approveDraft, listDrafts, readDraft, rejectDraft } from "../skills-drafts.js";
 import { discoverSkills } from "../skills.js";
-import { SessionNotFoundError, type SessionStore } from "../session/store.js";
+import { SessionNotFoundError, sortSessions, type SessionStore } from "../session/store.js";
 import { listWorkspaceFiles, rankFiles } from "../tui/files.js";
 import { WEB_UI } from "./web.js";
 
@@ -129,9 +129,9 @@ async function handleRequest(
     }
     const sessions = await options.sessionStore.list();
     sendJson(response, 200, {
-      sessions: sessions
-        .filter((session) => session.workspace === options.harness.workspace.root)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      sessions: sortSessions(
+        sessions.filter((session) => session.workspace === options.harness.workspace.root),
+      ),
     });
     return;
   }
@@ -256,8 +256,31 @@ async function handleRequest(
     const id = decodeURIComponent(
       url.pathname.slice("/api/sessions/".length, -"/fork".length),
     );
+    let body: Record<string, unknown>;
     try {
-      const meta = await options.sessionStore.fork(id);
+      body = await readJson(request, options.maxBodyBytes);
+    } catch (error) {
+      sendJson(response, 400, { error: messageOf(error) });
+      return;
+    }
+    if (
+      body.atMessage !== undefined &&
+      (typeof body.atMessage !== "number" ||
+        !Number.isInteger(body.atMessage) ||
+        body.atMessage < 0)
+    ) {
+      sendJson(response, 400, { error: "atMessage must be a non-negative integer" });
+      return;
+    }
+    if (body.title !== undefined && typeof body.title !== "string") {
+      sendJson(response, 400, { error: "title must be a string" });
+      return;
+    }
+    try {
+      const meta = await options.sessionStore.fork(id, {
+        ...(body.atMessage !== undefined ? { atMessage: body.atMessage } : {}),
+        ...(typeof body.title === "string" && body.title.trim() ? { title: body.title } : {}),
+      });
       sendJson(response, 201, meta);
     } catch (error) {
       if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
@@ -290,12 +313,24 @@ async function handleRequest(
         return;
       }
       const body = await readJson(request, options.maxBodyBytes);
-      const title = typeof body.title === "string" ? body.title.trim() : "";
-      if (!title) {
+      const hasTitle = Object.prototype.hasOwnProperty.call(body, "title");
+      const hasPinned = Object.prototype.hasOwnProperty.call(body, "pinned");
+      if (!hasTitle && !hasPinned) {
+        sendJson(response, 400, { error: "title or pinned is required" });
+        return;
+      }
+      if (hasTitle && (typeof body.title !== "string" || !body.title.trim())) {
         sendJson(response, 400, { error: "title is required" });
         return;
       }
-      sendJson(response, 200, await options.sessionStore.rename(id, title));
+      if (hasPinned && typeof body.pinned !== "boolean") {
+        sendJson(response, 400, { error: "pinned must be a boolean" });
+        return;
+      }
+      let meta = await options.sessionStore.loadMeta(id);
+      if (hasTitle) meta = await options.sessionStore.rename(id, body.title as string);
+      if (hasPinned) meta = await options.sessionStore.setPinned(id, body.pinned as boolean);
+      sendJson(response, 200, meta);
     } catch (error) {
       if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
       else throw error;

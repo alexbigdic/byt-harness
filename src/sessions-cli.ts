@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
-import { SessionStore, shortId } from "./session/store.js";
+import { SessionStore, shortId, sortSessions } from "./session/store.js";
 
 const SESSIONS_HELP = `byt sessions — list and manage sessions
 
@@ -9,6 +9,8 @@ Usage:
   byt sessions search <query...>
   byt sessions fork <id-or-prefix> [--title <title>] [--at <message-count>]
   byt sessions rename <id-or-prefix> <title>
+  byt sessions pin <id-or-prefix>
+  byt sessions unpin <id-or-prefix>
   byt sessions delete <id-or-prefix>
 
 Options:
@@ -71,6 +73,27 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   if (subcommand === "fork") {
     return forkMain(rest);
   }
+  if (subcommand === "pin" || subcommand === "unpin") {
+    const store = new SessionStore();
+    const selector = rest[0];
+    if (!selector) {
+      process.stderr.write(`byt sessions ${subcommand}: missing session id\n`);
+      return 2;
+    }
+    try {
+      const meta = await store.resolve(selector);
+      const updated = await store.setPinned(meta.id, subcommand === "pin");
+      process.stdout.write(
+        `${updated.pinned ? "Pinned" : "Unpinned"} ${shortId(updated.id)}.\n`,
+      );
+      return 0;
+    } catch (error) {
+      process.stderr.write(
+        `byt sessions ${subcommand}: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return 1;
+    }
+  }
   if (subcommand === "rename" || subcommand === "delete" || subcommand === "rm") {
     const store = new SessionStore();
     const selector = rest[0];
@@ -123,7 +146,7 @@ export async function sessionsMain(argv: string[]): Promise<number> {
     }
     sessions = sessions.filter((s) => targetById.get(s.id) === target);
   }
-  sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  sessions = sortSessions(sessions);
   if (parsed.json) {
     process.stdout.write(`${JSON.stringify(sessions.slice(0, parsed.limit), null, 2)}\n`);
     return 0;
@@ -134,7 +157,7 @@ export async function sessionsMain(argv: string[]): Promise<number> {
   }
   process.stdout.write(`Sessions (${sessions.length}):\n`);
   for (const s of sessions.slice(0, parsed.limit)) {
-    process.stdout.write(`${shortId(s.id)}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
+    process.stdout.write(`${s.pinned ? "★ " : ""}${shortId(s.id)}  ${title(s.title)}  · ${s.model} · ${age(s.updatedAt)}\n`);
   }
   return 0;
 }

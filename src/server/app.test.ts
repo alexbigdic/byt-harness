@@ -727,6 +727,94 @@ test("HTTP sessions can be forked", async () => {
   }
 });
 
+test("HTTP sessions auto-title, pin-sort and fork at a message boundary", async () => {
+  const workspace = await createTempWorkspace();
+  const sessions = await createTempWorkspace();
+  try {
+    const store = new SessionStore(sessions.root);
+    const harness = new Harness({
+      provider: new ScriptedProvider([]),
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [],
+      permission: { mode: "read-only" },
+      sessionStore: store,
+    });
+    const server = createBytServer({ harness, sessionStore: store });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+    const wsRoot = harness.workspace.root;
+
+    const older = await store.create({ workspace: wsRoot, model: "m", title: "web session" });
+    await store.append(older.id, { role: "user", content: "Fix the **parser** bug\nwith backoff" });
+    await store.append(older.id, { role: "assistant", content: "Done." });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const newer = await store.create({ workspace: wsRoot, model: "m", title: "newer" });
+
+    const initial = (await (await fetch(`${base}/api/sessions`)).json()) as {
+      sessions: Array<{ id: string; title: string; pinned?: boolean }>;
+    };
+    assert.deepEqual(initial.sessions.map((session) => session.id), [newer.id, older.id]);
+    assert.equal(initial.sessions[1]?.title, "Fix the parser bug");
+
+    const pinned = await fetch(`${base}/api/sessions/${older.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pinned: true }),
+    });
+    assert.equal(pinned.status, 200);
+    assert.equal(((await pinned.json()) as { pinned: boolean }).pinned, true);
+    const ordered = (await (await fetch(`${base}/api/sessions`)).json()) as {
+      sessions: Array<{ id: string; pinned?: boolean }>;
+    };
+    assert.deepEqual(ordered.sessions.map((session) => session.id), [older.id, newer.id]);
+    assert.equal(ordered.sessions[0]?.pinned, true);
+
+    const search = (await (
+      await fetch(`${base}/api/sessions/search?q=parser`)
+    ).json()) as { hits: Array<{ meta: { id: string; pinned?: boolean } }> };
+    assert.equal(search.hits[0]?.meta.id, older.id);
+    assert.equal(search.hits[0]?.meta.pinned, true);
+
+    for (const body of [{ pinned: "yes" }, { title: "   " }, {}]) {
+      const bad = await fetch(`${base}/api/sessions/${older.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(bad.status, 400, JSON.stringify(body));
+    }
+
+    const fork = await fetch(`${base}/api/sessions/${older.id}/fork`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ atMessage: 1, title: "branch one" }),
+    });
+    assert.equal(fork.status, 201);
+    const branch = (await fork.json()) as { id: string; title: string };
+    assert.equal(branch.title, "branch one");
+    const loaded = await store.load(branch.id);
+    assert.deepEqual(
+      loaded.messages.map((message) => message.role),
+      ["user"],
+    );
+    const badFork = await fetch(`${base}/api/sessions/${older.id}/fork`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ atMessage: -1 }),
+    });
+    assert.equal(badFork.status, 400);
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  } finally {
+    await workspace.cleanup();
+    await sessions.cleanup();
+  }
+});
+
 test("HTTP skills endpoints list, read, approve and reject drafts", async () => {
   const workspace = await createTempWorkspace();
   try {
