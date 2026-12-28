@@ -607,3 +607,14 @@ PLAN.md
   生成精确 `report.json`）与 `cross-file-handler-split`（把 `server.js` 拆到
   `handlers/{common,users,products,orders}.js` 且行为不变）；两者均用参考解在临时副本
   跑通 `verify.sh`，任务总数 41。
+- [x] M13.124 评测基线刷新 —— 2026-12-28：用 OpenCode Go 的 `deepseek-v4.1-flash` 对 41 个
+  任务跑真实模型全量（`-j 3`，repeat 1），**41/41 通过**，2,404,916 tokens，206.7s；
+  新增两题均通过（`long-context-billing-addendum` 6 turns / 76,013 tokens / 30.4s，
+  `cross-file-handler-split` 7 turns / 86,098 tokens / 19.4s），基线写回 README 与 evals/README。
+- [x] M13.125 Web UI 拆分与浏览器回归 —— 2026-12-28：将内嵌 HTML/CSS/JS 拆为
+  `src/server/web/{index.html,style.css,app.js}`，`web.ts` 只做装配与版本注入，构建时复制
+  资源到 `dist/server/web/`；新增 `pnpm test:web`（无头 Chrome CDP 回归：版本/排序/置顶/
+  复制/输入补全/编辑与重生成分支/审批 diff+Allow/自动标题/搜索）并接入 Ubuntu CI。
+- [x] M13.126 TUI pty 回归与 macOS CI —— 2026-12-28：新增 `pnpm test:tui`（真实 pty 驱动
+  `/help`、`/model`、`/exit` 与 `Ctrl+P` 文件选择器过滤/插入），接入 Ubuntu 与新增的
+  macOS Node 24 CI job（typecheck/test/test:tui/build/pack:smoke）。

@@ -36,9 +36,11 @@ pnpm eval \
   --repeat 3
 ```
 
-当前测试模型：**SubQ Savant 1.4 Free**（`subq-savant-1.4-free`）：
-2026-12-17 **38/38 通过**；1,753,417 tokens，470.3s（`-j 3` 并行）。
-历史基线（`deepseek-v4.1-flash`）：38/38 通过；1,698,468 tokens，162.1s。
+当前测试模型：**DeepSeek V4.1 Flash**（`deepseek-v4.1-flash`，OpenCode Go）：
+2026-12-28 全量 **41/41 通过**；2,404,916 tokens，206.7s（`-j 3` 并行）。
+其中 `long-context-billing-addendum` 6 turns / 76,013 tokens / 30.4s，
+`cross-file-handler-split` 7 turns / 86,098 tokens / 19.4s。
+历史基线（SubQ Savant 1.4 Free，2026-12-17）：38/38 通过；1,753,417 tokens，470.3s。
 包含 12 个 Office 任务（DOCX/XLSX/PPTX 读取与富文本创建、XLSX 公式/多工作表、
 PPTX 表格/备注、跨文档对账）。
 
@@ -75,4 +77,4 @@ PPTX 表格/备注、跨文档对账）。
 任务仍有饱和迹象（33/33）；下一步应引入更长的多阶段任务，并把真实失败轨迹（测试日志）
 作为上下文，而不是只给绿色测试。
 
-当前共 **41** 个任务；新增的两个任务只做了参考解本地 `verify.sh` 验证，尚未刷全量模型基线。
+当前共 **41** 个任务，最近一次全量模型基线为 2026-12-28 的 41/41。

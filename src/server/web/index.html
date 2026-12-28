@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>byt harness</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v__VERSION__</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
+<main>
+<aside><button id="new">New session</button><input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off" aria-label="Search sessions"><ul id="sessions"></ul>
+<div class="side-title" id="skills-title">Skills</div>
+<ul id="skills"></ul></aside>
+<section class="chat">
+<pre id="output"></pre>
+<div class="composer" id="composer">
+<div id="approval" class="approval hidden"></div>
+<div id="previews"></div>
+<div id="edit-banner" class="edit-banner hidden"><span id="edit-label">Editing an earlier message · sending creates a branch</span><button id="edit-cancel" type="button">Cancel</button></div>
+<div id="suggestions" class="suggestions hidden" role="listbox" aria-label="Suggestions"></div>
+<textarea id="prompt" placeholder="Ask byt to inspect or change the workspace… (@ files, / commands)"></textarea>
+<div class="hint">Enter 发送 · Shift+Enter 换行 · @ 文件 · / 命令 · 可粘贴或拖拽图片</div>
+<div class="row"><button id="attach" title="Attach images">📎</button><input id="files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><button class="primary" id="send">Send</button><button id="stop" disabled>Stop</button><span id="status"></span></div>
+</div>
+</section>
+</main>
+<script>/*__JS__*/</script>
+</body>
+</html>

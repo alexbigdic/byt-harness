@@ -4,6 +4,25 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-28
+
+### Added
+- Web UI assets are now standalone files under `src/server/web/` (`index.html`,
+  `style.css`, `app.js`); `web.ts` only assembles them with the package version, and
+  the build copies assets into `dist/server/web/`.
+- `pnpm test:web` runs a committed headless-Chrome CDP regression covering boot/version,
+  pin/unpin ordering, code copy, `@`/`/` suggestions, edit/regenerate branches, tool
+  approval diff + Allow, auto-title and session search.
+- `pnpm test:tui` runs deterministic pty regression scenarios for `/help`, `/model`,
+  `/exit` and the `Ctrl+P` file picker (filter + insert + exit).
+- CI now runs TUI pty tests on Ubuntu, runs the browser regression after build, and adds
+  a macOS Node 24 job for typecheck, tests, TUI pty, build and package smoke.
+
+### Changed
+- Refreshed the full evaluation baseline: `deepseek-v4.1-flash` via OpenCode Go with
+  `-j 3` passed 41/41 tasks (2,404,916 tokens, 206.7s) on 2026-12-28, including both
+  newly added long-context and cross-file refactor tasks.
+
 ## [0.88.0] - 2026-12-27
 
 ### Added

@@ -48,6 +48,8 @@ pnpm test        # 343 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
+pnpm test:web    # 无头 Chrome CDP 浏览器回归（需要 Chrome/Chromium）
+pnpm test:tui    # 确定性 TUI pty 回归
 ```
 
 首次使用可运行：
@@ -603,11 +605,10 @@ pnpm eval --list                  # 只列出任务，不需要 API key
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号、长文档末尾权威计费规则修复（`long-context-billing-addendum`）、
 跨文件 handler 拆分（`cross-file-handler-split`），以及 DOCX/XLSX/PPTX 读取与创建。
-当前测试模型：**SubQ Savant 1.4 Free**（`subq-savant-1.4-free`）：2026-12-17 全量 38/38 通过，
-1,753,417 tokens，470.3s（`-j 3` 并行，seatbelt 沙箱下）。
-历史基线（`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1017）：38/38 通过，
-1,698,468 tokens，162.1s。
-之后新增的 `extract-module` 单独验证 1/1（6 turns，42,234 tokens，21.3s）。
+当前测试模型：**DeepSeek V4.1 Flash**（`deepseek-v4.1-flash`，OpenCode Go，2026-12-28，`-j 3`）：
+全量 **41/41 通过**，2,404,916 tokens，206.7s。其中新增的 `long-context-billing-addendum`
+6 turns / 76,013 tokens / 30.4s，`cross-file-handler-split` 7 turns / 86,098 tokens / 19.4s。
+历史基线（SubQ Savant 1.4 Free，2026-12-17）：38/38 通过，1,753,417 tokens，470.3s。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动
 发送 `x-opencode-session` 路由头。

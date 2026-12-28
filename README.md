@@ -233,11 +233,14 @@ pnpm typecheck
 pnpm test          # 343 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
+pnpm test:web      # headless Chrome CDP regression (requires Chrome/Chromium)
+pnpm test:tui      # deterministic TUI pty regression
 ```
 
 Evaluation tasks live in `evals/tasks`; `byt eval --list` shows them and
-`byt eval -j 3` runs them in parallel. There are 41 tasks now (the last full regression
-before these two additions passed 39/39).
+`byt eval -j 3` runs them in parallel. The latest full regression (2026-12-28,
+`deepseek-v4.1-flash` via OpenCode Go, `-j 3`) passed **41/41** tasks:
+2,404,916 tokens in 206.7s.
 
 ## Security
 

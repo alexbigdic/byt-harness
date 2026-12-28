@@ -1,6 +1,6 @@
 {
   "name": "byt-harness",
-  "version": "0.88.0",
+  "version": "0.89.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,14 +20,16 @@
   "scripts": {
     "dev": "tsx src/cli.ts",
     "clean": "rm -rf dist",
-    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "build": "pnpm clean && tsc -p tsconfig.build.json && node scripts/copy-web-assets.mjs",
     "start": "node dist/cli.js",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "byt": "tsx src/cli.ts",
     "eval": "tsx src/cli.ts eval",
     "pack:smoke": "node scripts/pack-smoke.mjs",
-    "prepack": "pnpm build"
+    "prepack": "pnpm build",
+    "test:web": "node scripts/web-e2e.mjs",
+    "test:tui": "python3 scripts/tui-e2e.py"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
