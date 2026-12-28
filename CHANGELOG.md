@@ -4,6 +4,13 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.89.1] - 2026-12-28
+
+### Fixed
+- The TUI pty regression launcher now creates the pty with `openpty` + `fork` and
+  makes it the child's controlling terminal (`TIOCSCTTY`), so interactive Ink rendering
+  works on Linux CI as well as macOS; timeout diagnostics include the child status.
+
 ## [0.89.0] - 2026-12-28
 
 ### Added

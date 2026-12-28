@@ -12,7 +12,6 @@ import select
 import shutil
 import signal
 import struct
-import subprocess
 import sys
 import tempfile
 import termios
@@ -42,32 +41,42 @@ class Tui:
             }
         )
         self.buffer = b""
-        self.process = subprocess.Popen(
-            [
-                "node",
-                "--import",
-                "tsx",
-                "src/cli.ts",
-                "--tui",
-                "--no-session",
-                "-C",
-                str(workspace),
-                "--model",
-                "mock-model",
-                "--base-url",
-                "http://127.0.0.1:9/v1",
-                "--api-key",
-                "x",
-            ],
-            cwd=str(ROOT),
-            env=env,
-            stdin=slave,
-            stdout=slave,
-            stderr=slave,
-            start_new_session=True,
-            close_fds=True,
-        )
+        self.pid = os.fork()
+        if self.pid == 0:
+            try:
+                os.close(self.master)
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+                os.dup2(slave, 0)
+                os.dup2(slave, 1)
+                os.dup2(slave, 2)
+                if slave > 2:
+                    os.close(slave)
+                os.chdir(ROOT)
+                os.execvpe(
+                    "node",
+                    [
+                        "node",
+                        "--import",
+                        "tsx",
+                        "src/cli.ts",
+                        "--tui",
+                        "--no-session",
+                        "-C",
+                        str(workspace),
+                        "--model",
+                        "mock-model",
+                        "--base-url",
+                        "http://127.0.0.1:9/v1",
+                        "--api-key",
+                        "x",
+                    ],
+                    env,
+                )
+            finally:
+                os._exit(127)
         os.close(slave)
+        self.status = None
 
     def read_for(self, seconds: float) -> None:
         end = time.time() + seconds
@@ -83,45 +92,59 @@ class Tui:
                 return
             self.buffer += chunk
 
+    def poll(self):
+        if self.status is not None:
+            return self.status
+        try:
+            waited, status = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:
+            return 0
+        if waited == 0:
+            return None
+        self.status = os.waitstatus_to_exitcode(status)
+        return self.status
+
     def wait_text(self, needle: str, label: str, timeout: float = 10.0) -> None:
         end = time.time() + timeout
         while time.time() < end:
             if needle in clean(self.buffer):
                 return
             self.read_for(0.1)
-        raise AssertionError(f"timeout waiting for {label!r} ({needle!r}); tail:\n{clean(self.buffer)[-1500:]}")
+        raise AssertionError(
+            f"timeout waiting for {label!r} ({needle!r}); status={self.poll()}; tail:\n{clean(self.buffer)[-1500:]}"
+        )
 
     def send(self, data: bytes) -> None:
         os.write(self.master, data)
 
     def type_line(self, text: str) -> None:
         self.send(text.encode())
-        self.read_for(0.25)
+        self.wait_text(text, f"echo {text}", timeout=5.0)
+        self.read_for(0.2)
         self.send(b"\r")
 
     def wait_exit(self, timeout: float = 6.0) -> int:
         end = time.time() + timeout
         while time.time() < end:
             self.read_for(0.1)
-            code = self.process.poll()
+            code = self.poll()
             if code is not None:
                 return code
-        self.process.kill()
-        self.process.wait(timeout=2)
+        self.close()
         raise AssertionError("TUI process did not exit in time; tail:\n" + clean(self.buffer)[-1500:])
 
     def close(self) -> None:
         try:
-            if self.process.poll() is None:
-                os.killpg(self.process.pid, signal.SIGKILL)
-                self.process.wait(timeout=2)
+            if self.poll() is None:
+                os.killpg(self.pid, signal.SIGKILL)
+                _, status = os.waitpid(self.pid, 0)
+                self.status = os.waitstatus_to_exitcode(status)
         except Exception:
             pass
         try:
             os.close(self.master)
         except OSError:
             pass
-
 
 def scenario_help(root: Path, workspace: Path) -> None:
     tui = Tui(root, workspace)
