@@ -4,6 +4,13 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.89.3] - 2026-12-28
+
+### Fixed
+- Made the session pin/unpin ordering test deterministic by ensuring the rename
+  timestamp is strictly newer than the compared session; Node 22 runners could perform
+  both operations within one millisecond and tie-break differently.
+
 ## [0.89.2] - 2026-12-28
 
 ### Fixed

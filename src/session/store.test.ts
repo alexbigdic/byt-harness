@@ -204,6 +204,8 @@ test("pins sessions, persists via meta.json and sorts pinned first", async () =>
     assert.deepEqual(ordered.map((meta) => meta.title), ["older", "newer"]);
     assert.equal(ordered[0]?.pinned, true);
 
+    // Ensure rename's updatedAt is strictly newer than `newer` even on fast runners.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     const renamed = await store.rename(older.id, "renamed pinned");
     assert.equal(renamed.pinned, true);
     const unpinned = await store.setPinned(older.id, false);
