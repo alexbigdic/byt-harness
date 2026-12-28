@@ -4,6 +4,13 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.89.2] - 2026-12-28
+
+### Fixed
+- The TUI now passes `interactive: true` to Ink explicitly. Ink disables interactive
+  rendering when `CI=true` even if stdin/stdout are real TTYs, which left CI pty runs
+  (and CI shells with a terminal) blank; the CLI still requires a TTY for `--tui`.
+
 ## [0.89.1] - 2026-12-28
 
 ### Fixed

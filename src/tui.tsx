@@ -56,7 +56,13 @@ interface Entry {
 const MAX_ENTRIES = 80;
 
 export async function runTui(options: TuiOptions): Promise<number> {
-  const app = render(<TuiApp {...options} />, { exitOnCtrlC: false, maxFps: 30 });
+  // The CLI already verified stdin/stdout are TTYs. Explicitly enable
+  // interactive mode so a CI=true environment with a real pty still renders.
+  const app = render(<TuiApp {...options} />, {
+    exitOnCtrlC: false,
+    maxFps: 30,
+    interactive: true,
+  });
   await app.waitUntilExit();
   return 0;
 }

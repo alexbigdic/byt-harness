@@ -38,6 +38,7 @@ class Tui:
                 "BYT_CONFIG_PATH": str(root / "home" / "config.json"),
                 "BYT_SESSIONS_DIR": str(root / "sessions"),
                 "TERM": "xterm-256color",
+                "CI": "true",
             }
         )
         self.buffer = b""
