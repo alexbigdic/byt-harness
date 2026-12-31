@@ -4,9 +4,10 @@ import { z } from "zod";
 import { Harness } from "./harness.js";
 import { PermissionGate } from "./permissions.js";
 import { SessionStore } from "./session/store.js";
-import { createTempWorkspace, ScriptedProvider } from "./test-helpers.js";
+import { collectEvents, createTempWorkspace, ScriptedProvider } from "./test-helpers.js";
 import { defineTool, type Tool } from "./tools/types.js";
 import { ToolRegistry } from "./tools/registry.js";
+import type { ChatRequest, Provider, StreamEvent } from "./providers/types.js";
 
 function echoTool(): Tool {
   return defineTool({
@@ -225,5 +226,113 @@ test("setModel switches the model for later turns", async () => {
     );
   } finally {
     await workspace.cleanup();
+  }
+});
+
+class RecoveringProvider implements Provider {
+  readonly name = "recovering";
+  readonly requests: ChatRequest[] = [];
+
+  async *stream(request: ChatRequest): AsyncGenerator<StreamEvent, void, void> {
+    this.requests.push(request);
+    if (this.requests.length === 1) {
+      yield {
+        type: "tool_call_delta",
+        index: 0,
+        id: "call_1",
+        name: "mutate",
+        argumentsDelta: '{"text":"go"}',
+      };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
+    if (this.requests.length === 2) throw new Error("connection lost");
+    yield { type: "text_delta", text: this.requests.length === 3 ? "recovered" : "next" };
+    yield { type: "finish", reason: "stop" };
+  }
+}
+
+test("Harness keeps an interrupted run resumable without repeating a completed write", async () => {
+  const workspace = await createTempWorkspace();
+  const sessionDir = await createTempWorkspace();
+  try {
+    let writes = 0;
+    const mutate = defineTool({
+      name: "mutate",
+      description: "Side effect",
+      readOnly: false,
+      parameters: z.object({ text: z.string() }),
+      async execute() {
+        writes += 1;
+        return "written";
+      },
+    });
+    const store = new SessionStore(sessionDir.root);
+    const provider = new RecoveringProvider();
+    const harness = new Harness({
+      provider,
+      model: "test-model",
+      workspace: workspace.root,
+      registry: [mutate],
+      permission: { mode: "yolo" },
+      sessionStore: store,
+    });
+    const sessionId = await harness.createSession("resumable");
+
+    const first = await harness.run("do the task", { sessionId });
+    assert.equal(first.ok, false);
+    assert.match(first.error?.message ?? "", /connection lost/);
+    assert.equal(writes, 1);
+
+    const interrupted = await store.loadRunState(sessionId);
+    assert.ok(interrupted);
+    assert.equal(interrupted.status, "interrupted");
+    assert.equal(interrupted.prompt, "do the task");
+    assert.equal(interrupted.calls.call_1?.status, "completed");
+    assert.equal(interrupted.calls.call_1?.result?.content, "written");
+    assert.match(interrupted.error ?? "", /connection lost/);
+
+    const events = await collectEvents(harness.resume(sessionId));
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(writes, 1);
+    assert.equal(provider.requests.length, 3);
+    assert.equal(await store.loadRunState(sessionId), null);
+    const tools = provider.requests[2]!.messages.filter((message) => message.role === "tool");
+    assert.equal(tools.length, 1);
+    assert.equal(tools[0]?.content, "written");
+    const loaded = await store.load(sessionId);
+    assert.equal(loaded.messages.at(-1)?.content, "recovered");
+    assert.equal(
+      loaded.messages.filter((message) => message.role === "tool").length,
+      1,
+    );
+
+    const next = await harness.run("another turn", { sessionId });
+    assert.equal(next.ok, true);
+    assert.equal(next.text, "next");
+    assert.equal(await store.loadRunState(sessionId), null);
+  } finally {
+    await workspace.cleanup();
+    await sessionDir.cleanup();
+  }
+});
+
+test("Harness resume rejects sessions with no interrupted run", async () => {
+  const workspace = await createTempWorkspace();
+  const sessionDir = await createTempWorkspace();
+  try {
+    const store = new SessionStore(sessionDir.root);
+    const harness = new Harness({
+      provider: new ScriptedProvider([]),
+      model: "test-model",
+      workspace: workspace.root,
+      sessionStore: store,
+    });
+    const sessionId = await harness.createSession("idle");
+    await assert.rejects(() => collectEvents(harness.resume(sessionId)), /no interrupted run/);
+    await assert.rejects(() => collectEvents(harness.resume("missing")), /session not found/);
+  } finally {
+    await workspace.cleanup();
+    await sessionDir.cleanup();
   }
 });

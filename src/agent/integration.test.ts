@@ -23,6 +23,7 @@ function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<CliResult> {
     });
     let stdout = "";
     let stderr = "";
+    child.stdin.end();
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
@@ -114,6 +115,77 @@ test("CLI runs a full tool-calling turn against an OpenAI-compatible server", as
         (message) => message.role === "assistant" && Array.isArray(message.tool_calls),
       ),
     );
+  } finally {
+    await closeServer(server);
+    await temp.cleanup();
+  }
+});
+
+test("CLI resumes an interrupted run in place without adding a user turn", async () => {
+  const temp = await createTempWorkspace();
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      if (requests.length === 1) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        res.end("bad request");
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      sse(res, { choices: [{ delta: { content: "resumed from checkpoint" }, finish_reason: null }] });
+      sse(res, { choices: [{ delta: {}, finish_reason: "stop" }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      BYT_CONFIG_PATH: "/nonexistent/byt-config.json",
+      BYT_SESSIONS_DIR: join(temp.root, ".sessions"),
+    };
+    const baseArgs = [
+      "--base-url",
+      `http://127.0.0.1:${port}/v1`,
+      "--api-key",
+      "test-key",
+      "--yolo",
+      "-p",
+      "-C",
+      temp.root,
+    ];
+    const first = await runCli([...baseArgs, "finish this task"], env);
+    assert.equal(first.code, 1, first.stderr);
+    assert.match(first.stderr, /400|bad request/);
+
+    const store = new SessionStore(join(temp.root, ".sessions"));
+    const latest = await store.latest();
+    assert.ok(latest, "session was not created");
+    const interrupted = await store.loadRunState(latest.id);
+    assert.equal(interrupted?.status, "interrupted");
+    assert.equal(interrupted?.prompt, "finish this task");
+
+    const resumed = await runCli([...baseArgs, "--resume", latest.id], env);
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.match(resumed.stdout, /resumed from checkpoint/);
+    assert.equal(requests.length, 2);
+    const resumeMessages = requests[1]!.messages as Array<Record<string, unknown>>;
+    const userMessages = resumeMessages.filter((message) => message.role === "user");
+    assert.equal(userMessages.length, 1);
+    assert.match(String(userMessages[0]?.content), /finish this task/);
+    assert.equal(await store.loadRunState(latest.id), null);
+    const loaded = await store.load(latest.id);
+    assert.equal(loaded.messages.filter((message) => message.role === "user").length, 1);
+    assert.equal(loaded.messages.at(-1)?.content, "resumed from checkpoint");
+
+    const again = await runCli([...baseArgs, "--resume", latest.id], env);
+    assert.equal(again.code, 2);
+    assert.match(again.stderr, /no interrupted run to resume/);
   } finally {
     await closeServer(server);
     await temp.cleanup();

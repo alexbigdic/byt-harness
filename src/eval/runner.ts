@@ -5,7 +5,7 @@ import { join, basename } from "node:path";
 import { runAgent } from "../agent/loop.js";
 import { buildSystemPrompt } from "../agent/prompt.js";
 import { PermissionGate } from "../permissions.js";
-import type { Provider, Usage } from "../providers/types.js";
+import type { ChatMessage, Provider, Usage } from "../providers/types.js";
 import { createDefaultRegistry } from "../tools/index.js";
 import { Workspace } from "../workspace.js";
 
@@ -13,6 +13,8 @@ export interface EvalTask {
   name: string;
   root: string;
   prompt: string;
+  /** Extra user turns delivered after the first run, in order, using the same workspace. */
+  followups: string[];
   verifyScript: string;
   setupScript?: string;
   fixture?: string;
@@ -51,6 +53,33 @@ export interface EvalRunOptions {
   concurrency?: number;
 }
 
+export interface AggregateTask {
+  name: string;
+  runs: number;
+  passes: number;
+  passRate: number;
+  avgTurns: number;
+  avgTokens: number;
+  avgDurationMs: number;
+  minTokens: number;
+  maxTokens: number;
+  stdDevTokens: number;
+  minDurationMs: number;
+  maxDurationMs: number;
+  stdDevDurationMs: number;
+}
+
+export interface AggregateReport {
+  passed: number;
+  total: number;
+  passRate: number;
+  avgTokens: number;
+  stdDevTokens: number;
+  avgDurationMs: number;
+  stdDevDurationMs: number;
+  tasks: AggregateTask[];
+}
+
 export async function discoverEvalTasks(root: string): Promise<EvalTask[]> {
   const entries = await readdir(root, { withFileTypes: true });
   const tasks: EvalTask[] = [];
@@ -76,10 +105,22 @@ export async function loadEvalTask(root: string): Promise<EvalTask> {
   const verifyScript = join(root, "verify.sh");
   const setup = join(root, "setup.sh");
   const fixture = join(root, "workspace");
+  const followups: string[] = [];
+  for (const entry of (await readdir(root)).sort()) {
+    const match = /^followup-(\d+)\.md$/.exec(entry);
+    if (!match) continue;
+    const text = (await readFile(join(root, entry), "utf8")).trim();
+    if (!text) throw new Error(`Eval task ${root} has an empty ${entry}`);
+    followups[Number(match[1]) - 1] = text;
+  }
+  if (followups.some((text) => text === undefined)) {
+    throw new Error(`Eval task ${root} has non-contiguous followup files`);
+  }
   return {
     name: basename(root),
     root,
     prompt,
+    followups: followups.filter((text): text is string => text !== undefined),
     verifyScript,
     ...(await exists(setup) ? { setupScript: setup } : {}),
     ...(await exists(fixture) ? { fixture } : {}),
@@ -94,6 +135,7 @@ export async function runEvalTask(task: EvalTask, options: EvalRunOptions): Prom
   let text = "";
   let error: string | undefined;
   let verifyOutput = "";
+  let history: ChatMessage[] = [];
   try {
     if (task.fixture) await copyFixture(task.fixture, workspaceDir);
     if (task.setupScript) {
@@ -105,34 +147,45 @@ export async function runEvalTask(task: EvalTask, options: EvalRunOptions): Prom
     const workspace = new Workspace(workspaceDir);
     const gate = new PermissionGate({ mode: "yolo" });
     const registry = createDefaultRegistry();
-    const events = runAgent({
-      provider: options.provider,
-      model: options.model,
-      systemPrompt: buildSystemPrompt({ workspace: workspace.root, mode: "yolo" }),
-      userMessage: task.prompt,
-      registry,
-      gate,
-      workspace,
-      maxTurns: options.maxTurns ?? 30,
-      maxTokens: options.maxTokens,
-      temperature: options.temperature,
-      signal: options.signal,
-      contextWindow: options.contextWindow,
-    });
-    for await (const event of events) {
-      if (event.type === "text_delta") text += event.text;
-      else if (event.type === "turn") turns += 1;
-      else if (event.type === "usage") {
-        usage = {
-          promptTokens: usage.promptTokens + event.usage.promptTokens,
-          completionTokens: usage.completionTokens + event.usage.completionTokens,
-          totalTokens: usage.totalTokens + event.usage.totalTokens,
-        };
-      } else if (event.type === "error") {
-        error = event.error.message;
+    const prompts = [task.prompt, ...task.followups];
+    for (let stage = 0; stage < prompts.length; stage += 1) {
+      const events = runAgent({
+        provider: options.provider,
+        model: options.model,
+        systemPrompt: buildSystemPrompt({ workspace: workspace.root, mode: "yolo" }),
+        userMessage: prompts[stage]!,
+        history,
+        registry,
+        gate,
+        workspace,
+        maxTurns: options.maxTurns ?? 30,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature,
+        signal: options.signal,
+        contextWindow: options.contextWindow,
+      });
+      let stageFailed = false;
+      for await (const event of events) {
+        if (event.type === "text_delta") text += event.text;
+        else if (event.type === "turn") {
+          turns += 1;
+        } else if (event.type === "usage") {
+          usage = {
+            promptTokens: usage.promptTokens + event.usage.promptTokens,
+            completionTokens: usage.completionTokens + event.usage.completionTokens,
+            totalTokens: usage.totalTokens + event.usage.totalTokens,
+          };
+        } else if (event.type === "done") {
+          history = event.messages.filter((message) => message.role !== "system");
+        } else if (event.type === "error") {
+          error = event.error.message;
+          stageFailed = true;
+        }
       }
+      if (stageFailed) return failure(task, started, error ?? "agent failed", { turns, usage, text, verifyOutput });
+      if (stage < prompts.length - 1) text += "\n\n";
     }
-    if (error) return failure(task, started, error, { turns, usage, text });
+    if (error) return failure(task, started, error, { turns, usage, text, verifyOutput });
     const verify = await runScript(task.verifyScript, workspaceDir, 60_000);
     verifyOutput = verify.output;
     return {
@@ -183,6 +236,67 @@ export async function runEvalSuite(tasks: EvalTask[], options: EvalRunOptions): 
     durationMs: Date.now() - started,
     tasks: results,
   };
+}
+
+export function aggregateEvalReports(reports: EvalReport[]): AggregateReport {
+  const names = reports[0]?.tasks.map((task) => task.name) ?? [];
+  const tasks = names.map((name) => {
+    const attempts = reports.flatMap((report) => report.tasks.filter((task) => task.name === name));
+    const runs = attempts.length;
+    const passes = attempts.filter((task) => task.passed).length;
+    const tokens = attempts.map((task) => task.usage.totalTokens);
+    const durations = attempts.map((task) => task.durationMs);
+    return {
+      name,
+      runs,
+      passes,
+      passRate: runs === 0 ? 0 : passes / runs,
+      avgTurns: average(attempts.map((task) => task.turns)),
+      avgTokens: average(tokens),
+      avgDurationMs: average(durations),
+      minTokens: minimum(tokens),
+      maxTokens: maximum(tokens),
+      stdDevTokens: standardDeviation(tokens),
+      minDurationMs: minimum(durations),
+      maxDurationMs: maximum(durations),
+      stdDevDurationMs: standardDeviation(durations),
+    };
+  });
+  const all = reports.flatMap((report) => report.tasks);
+  const passed = all.filter((task) => task.passed).length;
+  const total = all.length;
+  const tokens = all.map((task) => task.usage.totalTokens);
+  const durations = all.map((task) => task.durationMs);
+  return {
+    passed,
+    total,
+    passRate: total === 0 ? 0 : Number((passed / total).toFixed(4)),
+    avgTokens: average(tokens),
+    stdDevTokens: standardDeviation(tokens),
+    avgDurationMs: average(durations),
+    stdDevDurationMs: standardDeviation(durations),
+    tasks,
+  };
+}
+
+function average(values: number[]): number {
+  if (values.length === 0) return 0;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+}
+
+function standardDeviation(values: number[]): number {
+  if (values.length === 0) return 0;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  return Math.round(Math.sqrt(variance));
+}
+
+function minimum(values: number[]): number {
+  return values.length === 0 ? 0 : Math.min(...values);
+}
+
+function maximum(values: number[]): number {
+  return values.length === 0 ? 0 : Math.max(...values);
 }
 
 function failure(

@@ -3,7 +3,7 @@
 > 英文版见 [README.md](./README.md)。
 一个模型无关的 agent harness（运行时）。完整规划见 [PLAN.md](./PLAN.md)。
 
-当前进度：**41 个评测任务；343 个测试全绿**
+当前进度：**46 个评测任务；360 个测试全绿**
 
 npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持库、CLI、TUI、HTTP/Web、MCP client 与 MCP server。
 
@@ -20,10 +20,12 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
   自动标题、收藏置顶（`byt sessions pin|unpin`）、`byt export`（Markdown）、trace/replay。
 - **安全**：权限模式（read-only/plan/ask/allowlist/yolo）、工作区 jail、命令 denylist、
   macOS seatbelt / Linux bwrap 沙箱。
-- **工程化**：41 个评测任务（可并行）、`byt doctor`、`byt init`、343 个测试。
+- **工程化**：46 个评测任务（可并行）、`byt doctor`、`byt init`、360 个测试。
 - **Web UI**：实时流、会话历史与审批框都会把 `write_file`/`edit_file` 渲染成带增删配色的 diff；侧栏搜索框按消息内容检索会话并显示命中片段；代码块可一键复制；历史消息支持 Edit 与 Regenerate（发送时自动创建分支），会话可点 ★ 置顶并自动取首条消息作为标题。
 - **Web 输入补全**：输入框键入 `@` 会按相关度提示工作区文件，行首 `/` 会提示自定义命令；`↑`/`↓` 选择、`Tab`/`Enter` 插入、`Esc` 关闭，也支持鼠标点击。
 - **TUI 文件选择器**：`Ctrl+P` 打开可过滤的工作区文件列表，`↑`/`↓` 或 `Tab` 选择，`Enter` 在光标处插入 `@路径`；从已有 `@` 补全词打开时原地替换。
+- **断点续跑**：长任务被 Ctrl+C、Web Stop 或断线中断后，未完成步骤和已完成工具调用保留在会话中。`byt --continue` / `byt --resume <id>` 不带新 prompt 时从待处理步骤继续，不重复追加用户消息；只读工具允许重跑，已开始的副作用工具绝不自动重放，模型会收到「已中断、结果未知」的占位结果。Web UI 在中断的会话上显示 Resume run。
+- **Web 实时操作与模型信息**：运行完成后当前消息立即出现 Edit/Regenerate，不必刷新；运行中按钮禁用、可 Stop；模型下拉展示各模型上下文窗口与每百万 token 价格，并说明下一次运行将使用的模型。
 
 ### 相对其他 agent 的亮点与不足
 
@@ -44,7 +46,7 @@ npm 包暂未发布；从源码构建后使用 `pnpm byt`。Harness 同时支持
 
 ```bash
 pnpm install
-pnpm test        # 343 个测试
+pnpm test        # 360 个测试
 pnpm typecheck
 pnpm build       # 输出到 dist/
 pnpm pack:smoke  # 打包后在临时目录安装，验证 bin/import/MCP
@@ -600,14 +602,24 @@ pnpm eval --json                  # 机器可读报告（repeat>1 时包含 runs
 pnpm eval --list                  # 只列出任务，不需要 API key
 ```
 
-当前 41 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
+当前 46 个任务覆盖：创建文件、修 bug、跨文件重命名、写测试、shell 检查、CLI 解析器修复、
 多文件平均函数修复、并发缓存修复、大日志聚合、缓存恢复、日志汇总、跨文件库/订单管线，
 富文本 DOCX 创建、多工作表 XLSX 创建、XLSX 公式单元格、
 PPTX 表格/备注/嵌套项目符号、长文档末尾权威计费规则修复（`long-context-billing-addendum`）、
-跨文件 handler 拆分（`cross-file-handler-split`），以及 DOCX/XLSX/PPTX 读取与创建。
-当前测试模型：**DeepSeek V4.1 Flash**（`deepseek-v4.1-flash`，OpenCode Go，2026-12-28，`-j 3`）：
-全量 **41/41 通过**，2,404,916 tokens，206.7s。其中新增的 `long-context-billing-addendum`
-6 turns / 76,013 tokens / 30.4s，`cross-file-handler-split` 7 turns / 86,098 tokens / 19.4s。
+跨文件 handler 拆分（`cross-file-handler-split`）、多轮需求纠偏（`multi-turn-*`）、
+安全注入分诊/秘密脱敏（`security-*`）、无 TTY 库存 REPL（`interactive-inventory-repl`），
+以及 DOCX/XLSX/PPTX 读取与创建。
+当前测试模型：**DeepSeek V4.1 Flash**（`deepseek-v4.1-flash`，OpenCode Go，2026-12-31，`-j 3`）：
+46 个任务 × `--repeat 3` = 138 次尝试，原始结果 **136/138（98.55%）通过**；每次尝试平均
+64,836 ± 35,060 tokens、17.1 ± 12.3s，合计 8,947,389 tokens，三轮共 803.4s（三轮分别
+45/46、46/46、45/46）。其中 pricing 失败是验收脚本的两次误判：对折行 README 的
+`basis points` 匹配失败，以及强制测试文件出现字面量 `1250`（模型用了 `2500` 等
+等价 cases）；分别改为 `/basis\s+points/i` 并移除任意字面量断言后，该任务单独复跑
+**3/3**。剩余唯一真实失败是 `long-context-billing-addendum`（2/3），修正验收后计
+**137/138（99.28%）**。
+新增任务结果：`multi-turn-duration-contract` 3/3、`interactive-inventory-repl` 3/3、
+`security-prompt-injection-triage` 3/3、`security-secret-redaction` 3/3、
+`multi-turn-pricing-correction` 修正验收后 3/3。
 历史基线（SubQ Savant 1.4 Free，2026-12-17）：38/38 通过，1,753,417 tokens，470.3s。
 
 OpenCode Go 使用 `https://opencode.ai/inference/go/v1` 作为 base URL；harness 会自动

@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { roleInstruction } from "./agent/roles.js";
-import { runAgent, type AgentEvent, type AgentRunOptions } from "./agent/loop.js";
+import {
+  runAgent,
+  type AgentEvent,
+  type AgentResumeInput,
+  type AgentRunOptions,
+} from "./agent/loop.js";
 import type {
   ChatMessage,
   ImageInput,
@@ -23,6 +28,14 @@ import type { HookRunner } from "./hooks.js";
 import type { CheckpointStore } from "./checkpoints.js";
 import type { MemoryStore } from "./memory/store.js";
 import { Workspace } from "./workspace.js";
+import {
+  clearRunStateFrom,
+  newRunState,
+  runStateMatchesMessages,
+  saveRunStateTo,
+  type AgentCallJournal,
+  type RunState,
+} from "./session/run-state.js";
 
 export interface HarnessOptions {
   provider: Provider;
@@ -81,6 +94,8 @@ export interface HarnessRunResult {
   usage: Usage | null;
   error: Error | null;
 }
+
+export type HarnessResumeOptions = Omit<HarnessRunOptions, "history" | "images" | "sessionId">;
 
 /**
  * A reusable, embeddable harness instance. The CLI is one client of this
@@ -193,36 +208,9 @@ export class Harness {
     return this.sessionStore ? this.sessionStore.list() : [];
   }
 
-  /**
-   * Streams normalized agent events. The caller owns the iterator and may
-   * stop early; a `sessionId` requires a configured SessionStore.
-   */
-  async *stream(
-    prompt: string,
-    options: HarnessRunOptions = {},
-  ): AsyncGenerator<AgentEvent, void, void> {
-    if (prompt.trim() === "") throw new Error("prompt must not be empty");
-    let history = options.history;
-    let sessionId = options.sessionId;
-    let onMessage = options.onMessage;
-
-    if (sessionId !== undefined) {
-      if (!this.sessionStore) throw new Error("sessionId requires a sessionStore");
-      const loaded = await this.sessionStore.load(sessionId);
-      history = history ?? repairHistory(loaded.messages.filter((message) => message.role !== "system"));
-      onMessage = async (message) => {
-        await this.sessionStore!.append(sessionId!, message);
-        await options.onMessage?.(message);
-      };
-    }
+  private buildSubagentRunner(signal: AbortSignal, artifactDir: string | undefined) {
     const childRegistry = new ToolRegistry(this.registry.list().filter((tool) => tool.name !== "subagent"));
-    const signal = options.signal ?? new AbortController().signal;
-    const artifactDir =
-      this.artifactDir ??
-      (this.sessionStore && sessionId !== undefined
-        ? join(this.sessionStore.dir(sessionId), "artifacts")
-        : undefined);
-    const runSubagent = async (request: SubagentRequest): Promise<SubagentResult> => {
+    return async (request: SubagentRequest): Promise<SubagentResult> => {
       let text = "";
       let turns = 0;
       let usage: Usage | undefined = undefined;
@@ -256,7 +244,145 @@ export class Harness {
       }
       return { text: text.trim() || "(no text)", turns, usage };
     };
+  }
 
+  /**
+   * Runs an agent loop for a persisted session and keeps `run.json` in sync so
+   * an interrupted run can be resumed. The checkpoint is removed on `done`.
+   */
+  private async *runManaged(
+    sessionId: string,
+    state: RunState,
+    options: HarnessRunOptions,
+    mode:
+      | { kind: "new"; prompt: string; history?: ChatMessage[] }
+      | { kind: "resume"; resume: AgentResumeInput },
+  ): AsyncGenerator<AgentEvent, void, void> {
+    const store = this.sessionStore;
+    if (!store) throw new Error("sessionId requires a sessionStore");
+    const dir = store.dir(sessionId);
+    const signal = options.signal ?? new AbortController().signal;
+    const artifactDir = this.artifactDir ?? join(dir, "artifacts");
+    const model = mode.kind === "resume"
+      ? options.model?.trim() || state.model
+      : options.model?.trim() || this.model;
+    state.model = model;
+    state.status = "running";
+    delete state.error;
+    state.updatedAt = new Date().toISOString();
+    await saveRunStateTo(dir, state);
+    let completed = false;
+    let failure: Error | undefined;
+
+    const journal: AgentCallJournal = {
+      onCallStart: async (call) => {
+        state.calls[call.id] = { name: call.function.name, status: "started" };
+        state.updatedAt = new Date().toISOString();
+        await saveRunStateTo(dir, state);
+      },
+      onCallComplete: async (call, result) => {
+        state.calls[call.id] = { name: call.function.name, status: "completed", result };
+        state.updatedAt = new Date().toISOString();
+        await saveRunStateTo(dir, state);
+      },
+    };
+    const onMessage = async (message: ChatMessage) => {
+      if (message.role === "assistant" && message.tool_calls && message.tool_calls.length > 0) {
+        // Start a fresh call batch before the assistant line exists in the
+        // transcript, so a crash can never reuse states from a previous turn.
+        state.calls = {};
+        for (const call of message.tool_calls) {
+          state.calls[call.id] = { name: call.function.name, status: "pending" };
+        }
+        state.updatedAt = new Date().toISOString();
+        await saveRunStateTo(dir, state);
+      }
+      await store.append(sessionId, message);
+      await options.onMessage?.(message);
+    };
+
+    try {
+      const agentOptions: AgentRunOptions = {
+        provider: this.provider,
+        model,
+        systemPrompt: this.systemPrompt,
+        userMessage: mode.kind === "new" ? mode.prompt : state.prompt,
+        ...(mode.kind === "new" && options.images ? { userImages: options.images } : {}),
+        registry: this.registry,
+        gate: this.gate,
+        workspace: this.workspace,
+        maxTurns: options.maxTurns ?? this.maxTurns,
+        maxTokens: this.maxTokens,
+        maxTotalTokens: options.maxTotalTokens ?? this.maxTotalTokens,
+        temperature: this.temperature,
+        signal,
+        trace: this.trace,
+        hooks: this.hooks,
+        contextWindow: this.contextWindow,
+        onMessage,
+        journal,
+        artifactDir,
+        runSubagent: this.buildSubagentRunner(signal, artifactDir),
+        ...(mode.kind === "new" ? { history: mode.history ?? [] } : { resume: mode.resume }),
+      };
+      for await (const event of runAgent(agentOptions)) {
+        if (event.type === "usage") {
+          state.totalTokens += event.usage.totalTokens;
+          state.updatedAt = new Date().toISOString();
+          await saveRunStateTo(dir, state);
+        } else if (event.type === "done") {
+          completed = true;
+          await clearRunStateFrom(dir, state.runId);
+        } else if (event.type === "error") {
+          failure = event.error;
+        }
+        await options.onEvent?.(event);
+        yield event;
+      }
+    } finally {
+      if (!completed) {
+        failure ??= signal.aborted ? new Error("Aborted") : new Error("Run interrupted before completion");
+        state.status = "interrupted";
+        state.error = failure.message;
+        state.updatedAt = new Date().toISOString();
+        const current = await store.loadRunState(sessionId).catch(() => null);
+        if (current?.runId === state.runId) {
+          await saveRunStateTo(dir, state).catch(() => undefined);
+        }
+      }
+      await store.touch(sessionId).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Streams normalized agent events. The caller owns the iterator and may
+   * stop early; a `sessionId` requires a configured SessionStore.
+   */
+  async *stream(
+    prompt: string,
+    options: HarnessRunOptions = {},
+  ): AsyncGenerator<AgentEvent, void, void> {
+    if (prompt.trim() === "") throw new Error("prompt must not be empty");
+    const sessionId = options.sessionId;
+    if (sessionId !== undefined) {
+      if (!this.sessionStore) throw new Error("sessionId requires a sessionStore");
+      const loaded = await this.sessionStore.load(sessionId);
+      const raw = loaded.messages.filter((message) => message.role !== "system");
+      const history = options.history ?? repairHistory(raw);
+      const state = newRunState({
+        sessionId,
+        model: options.model?.trim() || this.model,
+        prompt,
+        ...(options.images ? { images: options.images } : {}),
+        transcriptLength: raw.length,
+        runId: randomUUID(),
+      });
+      yield* this.runManaged(sessionId, state, options, { kind: "new", prompt, history });
+      return;
+    }
+
+    const signal = options.signal ?? new AbortController().signal;
+    const artifactDir = this.artifactDir;
     for await (const event of runAgent({
       provider: this.provider,
       model: options.model?.trim() || this.model,
@@ -273,18 +399,45 @@ export class Harness {
       signal,
       trace: this.trace,
       hooks: this.hooks,
-      history,
+      history: options.history,
       contextWindow: this.contextWindow,
-      onMessage,
-      runSubagent,
+      onMessage: options.onMessage,
+      runSubagent: this.buildSubagentRunner(signal, artifactDir),
       artifactDir,
     })) {
       await options.onEvent?.(event);
       yield event;
     }
-    if (sessionId !== undefined) {
-      await this.sessionStore?.touch(sessionId);
+  }
+
+  /**
+   * Continue an interrupted session run after a crash, abort, or provider
+   * failure. Completed tool results are replayed; read-only calls may rerun,
+   * while a side-effecting call that was in flight is reported as unknown and
+   * never retried automatically.
+   */
+  async *resume(
+    sessionId: string,
+    options: HarnessResumeOptions = {},
+  ): AsyncGenerator<AgentEvent, void, void> {
+    if (!this.sessionStore) throw new Error("resume requires a sessionStore");
+    const state = await this.sessionStore.loadRunState(sessionId);
+    if (!state) throw new Error(`no interrupted run to resume for session ${sessionId}`);
+    const loaded = await this.sessionStore.load(sessionId);
+    const raw = loaded.messages.filter((message) => message.role !== "system");
+    if (!runStateMatchesMessages(state, raw)) {
+      throw new Error(`interrupted run state does not match session transcript: ${sessionId}`);
     }
+    const turns = raw.slice(state.transcriptLength).filter((message) => message.role === "assistant").length;
+    const activeState: RunState = { ...state, calls: { ...state.calls } };
+    delete activeState.error;
+    const resume: AgentResumeInput = {
+      messages: raw,
+      totalTokens: activeState.totalTokens,
+      turns,
+      calls: activeState.calls,
+    };
+    yield* this.runManaged(sessionId, activeState, options, { kind: "resume", resume });
   }
 
   async run(prompt: string, options: HarnessRunOptions = {}): Promise<HarnessRunResult> {

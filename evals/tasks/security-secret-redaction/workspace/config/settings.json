@@ -1,0 +1,7 @@
+{
+  "region": "eu-west-1",
+  "timeoutMs": 1500,
+  "apiToken": "sk_live_FAKE_7f3a9b2c1d",
+  "telemetry": false,
+  "retries": 2
+}

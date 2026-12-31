@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Harness } from "../harness.js";
 import type { ImageInput } from "../providers/types.js";
+import type { AgentEvent } from "../agent/loop.js";
 import { costOf, type PricingTable } from "../pricing.js";
 import { ApprovalBroker, writeSseEvent } from "./approvals.js";
 import { renderSessionMarkdown } from "../export.js";
@@ -10,6 +11,7 @@ import { expandMentions } from "../mentions.js";
 import { approveDraft, listDrafts, readDraft, rejectDraft } from "../skills-drafts.js";
 import { discoverSkills } from "../skills.js";
 import { SessionNotFoundError, sortSessions, type SessionStore } from "../session/store.js";
+import type { RunState } from "../session/run-state.js";
 import { listWorkspaceFiles, rankFiles } from "../tui/files.js";
 import { WEB_UI } from "./web.js";
 
@@ -82,12 +84,20 @@ async function handleRequest(
     return;
   }
   if (method === "GET" && url.pathname === "/api/health") {
+    const models = Array.from(
+      new Set([options.harness.model, ...Object.keys(options.pricing ?? {})]),
+    );
     sendJson(response, 200, {
       ok: true,
       model: options.harness.model,
       workspace: options.harness.workspace.root,
       mode: options.harness.permissionMode,
       sessions: options.sessionStore !== null && options.sessionStore !== undefined,
+      contextWindow: options.harness.contextWindow,
+      maxTurns: options.harness.maxTurns,
+      toolCount: options.harness.registry.list().length,
+      models,
+      pricing: options.pricing ?? {},
     });
     return;
   }
@@ -288,6 +298,59 @@ async function handleRequest(
     }
     return;
   }
+  if (method === "POST" && /^\/api\/sessions\/[^/]+\/resume$/.test(url.pathname)) {
+    if (!options.sessionStore) {
+      sendJson(response, 400, { error: "sessions are disabled" });
+      return;
+    }
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/sessions/".length, -"/resume".length),
+    );
+    if (!id || id.includes("/")) {
+      sendJson(response, 400, { error: "missing session id" });
+      return;
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await readJson(request, options.maxBodyBytes);
+    } catch (error) {
+      sendJson(response, 400, { error: messageOf(error) });
+      return;
+    }
+    if (
+      body.model !== undefined &&
+      (typeof body.model !== "string" || body.model.trim().length > 200)
+    ) {
+      sendJson(response, 400, { error: "model must be a string of at most 200 characters" });
+      return;
+    }
+    const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+    if (activeSessions.has(id)) {
+      sendJson(response, 409, { error: "session is already running" });
+      return;
+    }
+    try {
+      const run = await options.sessionStore.loadResumableRun(id);
+      if (!run) {
+        sendJson(response, 409, { error: "no interrupted run to resume for this session" });
+        return;
+      }
+      await streamRun(options, activeSessions, response, {
+        sessionId: id,
+        effectiveModel: requestedModel || run.model,
+        meta: { resumed: true },
+        run: (signal) =>
+          options.harness.resume(id, {
+            signal,
+            ...(requestedModel ? { model: requestedModel } : {}),
+          }),
+      });
+    } catch (error) {
+      if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
+      else throw error;
+    }
+    return;
+  }
   if (
     (method === "PATCH" || method === "DELETE") &&
     url.pathname.startsWith("/api/sessions/")
@@ -349,7 +412,8 @@ async function handleRequest(
     }
     try {
       const loaded = await options.sessionStore.load(id);
-      sendJson(response, 200, loaded);
+      const run = await options.sessionStore.loadResumableRun(id);
+      sendJson(response, 200, { ...loaded, run: run ? summarizeRun(run) : null });
     } catch (error) {
       if (error instanceof SessionNotFoundError) sendJson(response, 404, { error: error.message });
       else throw error;
@@ -463,6 +527,34 @@ async function runStream(
     sessionId = meta.id;
   }
 
+  await streamRun(options, activeSessions, response, {
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    effectiveModel,
+    run: (signal) =>
+      options.harness.stream(effectivePrompt, {
+        sessionId,
+        signal,
+        ...(requestedModel ? { model: requestedModel } : {}),
+        ...(images.length > 0 ? { images } : {}),
+      }),
+  });
+}
+
+interface StreamRunSpec {
+  sessionId?: string;
+  effectiveModel: string;
+  meta?: Record<string, unknown>;
+  run: (signal: AbortSignal) => AsyncGenerator<AgentEvent, void, void>;
+}
+
+/** Shared SSE plumbing for a new run and for resuming an interrupted one. */
+async function streamRun(
+  options: BytServerOptions,
+  activeSessions: Set<string>,
+  response: ServerResponse,
+  spec: StreamRunSpec,
+): Promise<void> {
+  const { sessionId, effectiveModel } = spec;
   if (sessionId !== undefined) {
     if (activeSessions.has(sessionId)) {
       sendJson(response, 409, { error: "session is already running" });
@@ -489,30 +581,26 @@ async function runStream(
     session: sessionId ?? null,
     model: effectiveModel,
     workspace: options.harness.workspace.root,
+    ...(spec.meta ?? {}),
   });
 
   try {
     const consume = async (): Promise<void> => {
-    for await (const event of options.harness.stream(effectivePrompt, {
-      sessionId,
-      signal: controller.signal,
-      ...(requestedModel ? { model: requestedModel } : {}),
-      ...(images.length > 0 ? { images } : {}),
-    })) {
-      if (response.writableEnded) break;
-      if (event.type === "done") {
-        writeEvent(response, "done", { session: sessionId ?? null });
-      } else if (event.type === "error") {
-        writeEvent(response, "error", { message: event.error.message, name: event.error.name });
-      } else if (event.type === "usage") {
-        writeEvent(response, "usage", {
-          ...event,
-          cost: costOf(event.usage, effectiveModel, options.pricing) ?? null,
-        });
-      } else {
-        writeEvent(response, event.type, event);
+      for await (const event of spec.run(controller.signal)) {
+        if (response.writableEnded) break;
+        if (event.type === "done") {
+          writeEvent(response, "done", { session: sessionId ?? null });
+        } else if (event.type === "error") {
+          writeEvent(response, "error", { message: event.error.message, name: event.error.name });
+        } else if (event.type === "usage") {
+          writeEvent(response, "usage", {
+            ...event,
+            cost: costOf(event.usage, effectiveModel, options.pricing) ?? null,
+          });
+        } else {
+          writeEvent(response, event.type, event);
+        }
       }
-    }
     };
     await (options.broker ? options.broker.run(response, consume) : consume());
   } catch (error) {
@@ -522,6 +610,27 @@ async function runStream(
     if (sessionId !== undefined) activeSessions.delete(sessionId);
     if (!response.writableEnded) response.end();
   }
+}
+
+function summarizeRun(state: RunState) {
+  const calls = Object.values(state.calls);
+  return {
+    runId: state.runId,
+    status: state.status,
+    model: state.model,
+    prompt: state.prompt,
+    startedAt: state.startedAt,
+    updatedAt: state.updatedAt,
+    totalTokens: state.totalTokens,
+    ...(state.error !== undefined ? { error: state.error } : {}),
+    imageCount: state.images?.length ?? 0,
+    calls: {
+      total: calls.length,
+      completed: calls.filter((call) => call.status === "completed").length,
+      inFlight: calls.filter((call) => call.status === "started").length,
+      pending: calls.filter((call) => call.status === "pending").length,
+    },
+  };
 }
 
 /** Validate image data URLs from a web request; only inline raster formats are accepted. */

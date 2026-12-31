@@ -12,6 +12,19 @@ import type { TraceSink } from "../trace.js";
 import type { CheckpointStore } from "../checkpoints.js";
 import type { MemoryStore } from "../memory/store.js";
 import type { Workspace } from "../workspace.js";
+import type { AgentCallJournal, AgentCallState, AgentToolResult } from "../session/run-state.js";
+
+/** Persisted progress used to continue a run after a crash, abort or provider failure. */
+export interface AgentResumeInput {
+  /** Transcript messages after the system prompt, including the interrupted progress. */
+  messages: ChatMessage[];
+  /** Tokens already spent by earlier attempts of this run. */
+  totalTokens: number;
+  /** Provider turns already completed (each persisted assistant message counts once). */
+  turns: number;
+  /** Tool call states for the assistant batch at the tail of `messages`. */
+  calls: Record<string, AgentCallState>;
+}
 
 export interface AgentRunOptions {
   provider: Provider;
@@ -49,6 +62,10 @@ export interface AgentRunOptions {
   hooks?: HookRunner;
   /** Directory for spilling oversized tool results so the model can page them. */
   artifactDir?: string;
+  /** Durable hooks used by session checkpoints to make side effects at-most-once. */
+  journal?: AgentCallJournal;
+  /** Continue an interrupted run from persisted progress instead of a new user message. */
+  resume?: AgentResumeInput;
 }
 
 export type AgentEvent =
@@ -74,6 +91,7 @@ interface PreparedCall {
   tool?: Tool;
   decision?: PermissionDecision;
   error?: string;
+  cachedResult?: AgentToolResult;
 }
 
 const MAX_TOOL_RESULT_CHARS = 40_000;
@@ -83,14 +101,17 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
   const signal = options.signal ?? new AbortController().signal;
   const todos: TodoStore = { items: [] };
   const maxTurns = options.maxTurns ?? 50;
-  let totalTokens = 0;
+  const resume = options.resume;
+  let totalTokens = resume?.totalTokens ?? 0;
   const firstUser: ChatMessage = { role: "user", content: options.userMessage };
   if (options.userImages && options.userImages.length > 0) firstUser.images = options.userImages;
-  const messages: ChatMessage[] = [
-    { role: "system", content: options.systemPrompt },
-    ...(options.history ?? []),
-    firstUser,
-  ];
+  const messages: ChatMessage[] = resume
+    ? [{ role: "system", content: options.systemPrompt }, ...resume.messages]
+    : [
+        { role: "system", content: options.systemPrompt },
+        ...(options.history ?? []),
+        firstUser,
+      ];
   const definitions = options.registry.definitions();
   const toolTokens = estimateToolTokens(definitions);
 
@@ -104,13 +125,269 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
     }
   };
 
-  const initialError = await persist(messages[messages.length - 1]!);
-  if (initialError) {
-    yield { type: "error", error: initialError };
-    return;
+  if (!resume) {
+    const initialError = await persist(messages[messages.length - 1]!);
+    if (initialError) {
+      yield { type: "error", error: initialError };
+      return;
+    }
   }
 
-  for (let turn = 0; turn < maxTurns; turn += 1) {
+  const context: ToolContext = {
+    workspace: options.workspace,
+    signal,
+    todos,
+    runSubagent: options.runSubagent,
+    artifactDir: options.artifactDir,
+  };
+
+  /**
+   * Prepares and executes one assistant tool-call batch. Completed calls from
+   * an interrupted attempt are replayed from their recorded result; a
+   * side-effecting call whose outcome is unknown is never executed twice.
+   */
+  const executeToolBatch = async function* (
+    toolCalls: ToolCall[],
+    existingAnswered?: Set<string>,
+    resumeCalls?: Record<string, AgentCallState>,
+  ): AsyncGenerator<AgentEvent, boolean, void> {
+    const prepared: PreparedCall[] = [];
+    for (const call of toolCalls) {
+      if (existingAnswered?.has(call.id)) continue;
+      if (signal.aborted) {
+        yield { type: "error", error: abortError() };
+        return false;
+      }
+      const name = call.function.name;
+      const rawArguments = call.function.arguments || "{}";
+      let input: unknown;
+      try {
+        input = rawArguments.trim() === "" ? {} : JSON.parse(rawArguments);
+      } catch (error) {
+        prepared.push({ call, error: `Invalid JSON arguments: ${errorText(error)}` });
+        continue;
+      }
+      const tool = options.registry.get(name);
+      if (!tool) {
+        prepared.push({ call, error: `Unknown tool: ${name || "(missing name)"}` });
+        continue;
+      }
+
+      const prior = resumeCalls?.[call.id];
+      if (prior?.status === "completed" && prior.result) {
+        prepared.push({ call, input, tool, cachedResult: prior.result });
+        continue;
+      }
+      if (prior?.status === "started" && !tool.readOnly) {
+        prepared.push({
+          call,
+          input,
+          tool,
+          cachedResult: {
+            ok: false,
+            content:
+              `Error: ${name} was already running when the previous run was interrupted. ` +
+              "It was not retried automatically because its side effects are unknown; " +
+              "inspect the workspace state before asking to run it again.",
+          },
+        });
+        continue;
+      }
+
+      yield { type: "tool_start", id: call.id, name, input };
+      let summary = previewInput(input);
+      if (tool.preview) {
+        try {
+          const preview = await tool.preview(input, options.workspace);
+          if (preview) summary = preview;
+        } catch {
+          // Preview is best-effort; permission can still proceed with JSON input.
+        }
+      }
+      let decision: PermissionDecision;
+      try {
+        decision = await options.gate.check({
+          tool: name,
+          readOnly: tool.readOnly,
+          key: tool.permissionKey(input),
+          input,
+          summary,
+        });
+      } catch (error) {
+        const normalized = toError(error);
+        options.trace?.write({ type: "error", message: normalized.message });
+        yield { type: "error", error: normalized };
+        return false;
+      }
+      options.trace?.write({
+        type: "tool_decision",
+        id: call.id,
+        name,
+        allowed: decision.allowed,
+        reason: decision.reason,
+        source: decision.source,
+      });
+      yield { type: "tool_decision", id: call.id, name, decision };
+      prepared.push({ call, input, tool, decision });
+    }
+
+    const allowed = prepared.filter(
+      (entry): entry is PreparedCall & { input: unknown; tool: Tool; decision: PermissionDecision } =>
+        entry.cachedResult === undefined &&
+        entry.tool !== undefined &&
+        entry.decision?.allowed === true &&
+        entry.error === undefined,
+    );
+
+    let journalError: Error | undefined;
+    const results = new Map<string, AgentToolResult>();
+    const runOne = async (entry: PreparedCall & { input: unknown; tool: Tool }): Promise<void> => {
+      try {
+        await options.journal?.onCallStart?.(entry.call);
+      } catch (error) {
+        journalError = toError(error);
+        return;
+      }
+      const name = entry.call.function.name;
+      const checkpoint = options.checkpoints && !entry.tool.readOnly
+        ? await options.checkpoints.begin(`${entry.tool.name} ${entry.call.id}`, options.workspace.root).catch(() => undefined)
+        : undefined;
+
+      if (options.hooks) {
+        const pre = await options.hooks.run("preToolUse", {
+          tool: name,
+          input: entry.input,
+          callId: entry.call.id,
+        });
+        options.trace?.write({ type: "hook", event: "preToolUse", tool: name, blocked: pre.blocked, results: pre.results });
+        if (pre.blocked) {
+          results.set(entry.call.id, {
+            ok: false,
+            content: `Error: blocked by preToolUse hook: ${pre.reason ?? "no reason given"}`,
+          });
+          await checkpoint?.commit().catch(() => undefined);
+          return;
+        }
+      }
+
+      let outcome: AgentToolResult;
+      try {
+        const content = await options.registry.execute(
+          name,
+          entry.input,
+          checkpoint ? { ...context, checkpoint } : context,
+        );
+        outcome = { ok: true, content };
+      } catch (error) {
+        outcome = { ok: false, content: `Error: ${errorText(error)}` };
+      } finally {
+        await checkpoint?.commit().catch(() => undefined);
+      }
+      results.set(entry.call.id, outcome);
+
+      if (options.hooks) {
+        const post = await options.hooks.run("postToolUse", {
+          tool: name,
+          input: entry.input,
+          callId: entry.call.id,
+          result: outcome,
+        });
+        options.trace?.write({ type: "hook", event: "postToolUse", tool: name, blocked: post.blocked, results: post.results });
+      }
+    };
+
+    if (allowed.length > 0) {
+      if (allowed.every((entry) => entry.tool.readOnly)) {
+        await Promise.all(allowed.map(runOne));
+      } else {
+        for (const entry of allowed) {
+          await runOne(entry);
+          if (journalError) break;
+        }
+      }
+    }
+    if (journalError) {
+      const error = journalError;
+      options.trace?.write({ type: "error", message: error.message });
+      yield { type: "error", error };
+      return false;
+    }
+    if (signal.aborted) {
+      yield { type: "error", error: abortError() };
+      return false;
+    }
+
+    for (const entry of prepared) {
+      const name = entry.call.function.name;
+      const result: AgentToolResult = entry.cachedResult
+        ? entry.cachedResult
+        : entry.error
+          ? { ok: false, content: `Error: ${entry.error}` }
+          : entry.decision?.allowed === false
+            ? { ok: false, content: `Error: permission denied: ${entry.decision.reason}` }
+            : results.get(entry.call.id) ?? { ok: false, content: "Error: tool was not executed" };
+      try {
+        await options.journal?.onCallComplete?.(entry.call, result);
+      } catch (error) {
+        const normalized = toError(error);
+        options.trace?.write({ type: "error", message: normalized.message });
+        yield { type: "error", error: normalized };
+        return false;
+      }
+      const content = await spillOrTruncate(result.content, {
+        artifactDir: options.artifactDir,
+        id: entry.call.id,
+        name,
+      });
+      const toolMessage: ChatMessage = { role: "tool", tool_call_id: entry.call.id, content };
+      messages.push(toolMessage);
+      const toolPersistError = await persist(toolMessage);
+      if (toolPersistError) {
+        yield { type: "error", error: toolPersistError };
+        return false;
+      }
+      options.trace?.write({
+        type: "tool_result",
+        id: entry.call.id,
+        name,
+        ok: result.ok,
+        content: truncate(result.content, MAX_TRACE_RESULT_CHARS),
+      });
+      yield { type: "tool_result", id: entry.call.id, name, ok: result.ok, content };
+    }
+    return true;
+  };
+
+  if (resume) {
+    let lastAssistant = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index]!.role === "assistant") {
+        lastAssistant = index;
+        break;
+      }
+    }
+    const trailing = lastAssistant >= 0 ? messages[lastAssistant]! : undefined;
+    if (trailing && lastAssistant === messages.length - 1 && !(trailing.tool_calls?.length)) {
+      // The previous attempt persisted its final assistant answer but stopped
+      // before the run was marked complete. There is nothing left to ask.
+      yield { type: "done", messages };
+      return;
+    }
+    if (trailing?.tool_calls && trailing.tool_calls.length > 0) {
+      const answered = new Set<string>();
+      for (let index = lastAssistant + 1; index < messages.length; index += 1) {
+        const message = messages[index]!;
+        if (message.role === "tool" && message.tool_call_id) answered.add(message.tool_call_id);
+      }
+      const missing = trailing.tool_calls.filter((call) => !answered.has(call.id));
+      if (missing.length > 0) {
+        const finished = yield* executeToolBatch(trailing.tool_calls, answered, resume.calls);
+        if (!finished) return;
+      }
+    }
+  }
+
+  for (let turn = resume?.turns ?? 0; turn < maxTurns; turn += 1) {
     if (signal.aborted) {
       yield { type: "error", error: abortError() };
       return;
@@ -215,166 +492,8 @@ export async function* runAgent(options: AgentRunOptions): AsyncGenerator<AgentE
       return;
     }
 
-    const prepared: PreparedCall[] = [];
-    for (const call of toolCalls) {
-      if (signal.aborted) {
-        yield { type: "error", error: abortError() };
-        return;
-      }
-      const name = call.function.name;
-      const rawArguments = call.function.arguments || "{}";
-      let input: unknown;
-      try {
-        input = rawArguments.trim() === "" ? {} : JSON.parse(rawArguments);
-      } catch (error) {
-        prepared.push({ call, error: `Invalid JSON arguments: ${errorText(error)}` });
-        continue;
-      }
-      const tool = options.registry.get(name);
-      if (!tool) {
-        prepared.push({ call, error: `Unknown tool: ${name || "(missing name)"}` });
-        continue;
-      }
-
-      yield { type: "tool_start", id: call.id, name, input };
-      let summary = previewInput(input);
-      if (tool.preview) {
-        try {
-          const preview = await tool.preview(input, options.workspace);
-          if (preview) summary = preview;
-        } catch {
-          // Preview is best-effort; permission can still proceed with JSON input.
-        }
-      }
-      let decision: PermissionDecision;
-      try {
-        decision = await options.gate.check({
-          tool: name,
-          readOnly: tool.readOnly,
-          key: tool.permissionKey(input),
-          input,
-          summary,
-        });
-      } catch (error) {
-        const normalized = toError(error);
-        options.trace?.write({ type: "error", message: normalized.message });
-        yield { type: "error", error: normalized };
-        return;
-      }
-      options.trace?.write({
-        type: "tool_decision",
-        id: call.id,
-        name,
-        allowed: decision.allowed,
-        reason: decision.reason,
-        source: decision.source,
-      });
-      yield { type: "tool_decision", id: call.id, name, decision };
-      prepared.push({ call, input, tool, decision });
-    }
-
-    const context: ToolContext = {
-      workspace: options.workspace,
-      signal,
-      todos,
-      runSubagent: options.runSubagent,
-      artifactDir: options.artifactDir,
-    };
-    const allowed = prepared.filter(
-      (entry): entry is PreparedCall & { input: unknown; tool: Tool; decision: PermissionDecision } =>
-        entry.tool !== undefined && entry.decision?.allowed === true && entry.error === undefined,
-    );
-
-    const results = new Map<string, { ok: boolean; content: string }>();
-    const runOne = async (entry: PreparedCall & { input: unknown; tool: Tool }): Promise<void> => {
-      const name = entry.call.function.name;
-      const checkpoint = options.checkpoints && !entry.tool.readOnly
-        ? await options.checkpoints.begin(`${entry.tool.name} ${entry.call.id}`, options.workspace.root).catch(() => undefined)
-        : undefined;
-
-      if (options.hooks) {
-        const pre = await options.hooks.run("preToolUse", {
-          tool: name,
-          input: entry.input,
-          callId: entry.call.id,
-        });
-        options.trace?.write({ type: "hook", event: "preToolUse", tool: name, blocked: pre.blocked, results: pre.results });
-        if (pre.blocked) {
-          results.set(entry.call.id, {
-            ok: false,
-            content: `Error: blocked by preToolUse hook: ${pre.reason ?? "no reason given"}`,
-          });
-          await checkpoint?.commit().catch(() => undefined);
-          return;
-        }
-      }
-
-      let outcome: { ok: boolean; content: string };
-      try {
-        const content = await options.registry.execute(
-          name,
-          entry.input,
-          checkpoint ? { ...context, checkpoint } : context,
-        );
-        outcome = { ok: true, content };
-      } catch (error) {
-        outcome = { ok: false, content: `Error: ${errorText(error)}` };
-      } finally {
-        await checkpoint?.commit().catch(() => undefined);
-      }
-      results.set(entry.call.id, outcome);
-
-      if (options.hooks) {
-        const post = await options.hooks.run("postToolUse", {
-          tool: name,
-          input: entry.input,
-          callId: entry.call.id,
-          result: outcome,
-        });
-        options.trace?.write({ type: "hook", event: "postToolUse", tool: name, blocked: post.blocked, results: post.results });
-      }
-    };
-
-    if (allowed.length > 0) {
-      if (allowed.every((entry) => entry.tool.readOnly)) {
-        await Promise.all(allowed.map(runOne));
-      } else {
-        for (const entry of allowed) await runOne(entry);
-      }
-    }
-    if (signal.aborted) {
-      yield { type: "error", error: abortError() };
-      return;
-    }
-
-    for (const entry of prepared) {
-      const name = entry.call.function.name;
-      const result = entry.error
-        ? { ok: false, content: `Error: ${entry.error}` }
-        : entry.decision?.allowed === false
-          ? { ok: false, content: `Error: permission denied: ${entry.decision.reason}` }
-          : results.get(entry.call.id) ?? { ok: false, content: "Error: tool was not executed" };
-      const content = await spillOrTruncate(result.content, {
-        artifactDir: options.artifactDir,
-        id: entry.call.id,
-        name,
-      });
-      const toolMessage: ChatMessage = { role: "tool", tool_call_id: entry.call.id, content };
-      messages.push(toolMessage);
-      const toolPersistError = await persist(toolMessage);
-      if (toolPersistError) {
-        yield { type: "error", error: toolPersistError };
-        return;
-      }
-      options.trace?.write({
-        type: "tool_result",
-        id: entry.call.id,
-        name,
-        ok: result.ok,
-        content: truncate(result.content, MAX_TRACE_RESULT_CHARS),
-      });
-      yield { type: "tool_result", id: entry.call.id, name, ok: result.ok, content };
-    }
+    const batchComplete = yield* executeToolBatch(toolCalls);
+    if (!batchComplete) return;
   }
 
   const error = new Error(`Reached max turns (${maxTurns}) without a final answer.`);

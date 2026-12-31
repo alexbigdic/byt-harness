@@ -67,8 +67,9 @@ pre.diff .dline.meta{color:#b8c0cf}
 .approval .row{gap:6px}
 .approval button.danger{border-color:#e5484d;color:#ff8b8f}
 .menu{display:none}
-#model{cursor:pointer;text-decoration:underline dotted}
-#model:hover{color:var(--text)}
+#model{max-width:360px;background:#242a36;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:12px inherit;cursor:pointer}
+#model:hover,#model:focus{border-color:var(--accent);outline:none}
+#model-meta{font-size:11px;white-space:nowrap}
 .side-title{flex:0 0 auto;margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 #skills{flex:0 1 auto;max-height:38%;min-height:0;overflow:auto}
 #skills li{display:flex;align-items:center;gap:4px;cursor:default}
@@ -85,4 +86,3 @@ pre.diff .dline.meta{color:#b8c0cf}
   section.chat{padding:10px}
   #prompt{height:76px}
 }
-

@@ -1,0 +1,8 @@
+{
+  "name": "pricing-correction-eval",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

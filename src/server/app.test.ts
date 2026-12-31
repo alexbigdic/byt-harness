@@ -28,7 +28,8 @@ test("HTTP server exposes health, UI, and an SSE run", async () => {
     permission: { mode: "read-only" },
     sessionStore: store,
   });
-  const server = createBytServer({ harness, sessionStore: store });
+  const pricing = { "test-model": { input: 1.5, output: 6 } };
+  const server = createBytServer({ harness, sessionStore: store, pricing });
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -38,9 +39,22 @@ test("HTTP server exposes health, UI, and an SSE run", async () => {
 
     const health = await fetch(`${base}/api/health`);
     assert.equal(health.status, 200);
-    const healthBody = (await health.json()) as { ok: boolean; mode: string };
+    const healthBody = (await health.json()) as {
+      ok: boolean;
+      mode: string;
+      contextWindow: number;
+      maxTurns: number;
+      toolCount: number;
+      models: string[];
+      pricing: Record<string, { input: number; output: number }>;
+    };
     assert.equal(healthBody.ok, true);
     assert.equal(healthBody.mode, "read-only");
+    assert.equal(healthBody.contextWindow, harness.contextWindow);
+    assert.equal(healthBody.maxTurns, harness.maxTurns);
+    assert.equal(typeof healthBody.toolCount, "number");
+    assert.ok(healthBody.models.includes("test-model"));
+    assert.deepEqual(healthBody.pricing, pricing);
 
     const html = await (await fetch(`${base}/`)).text();
     assert.match(html, /id="send"/);

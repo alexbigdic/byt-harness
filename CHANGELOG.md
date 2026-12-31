@@ -4,6 +4,30 @@ Notable changes are listed here; every release is also tagged in git.
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-31
+
+### Added
+- Durable run checkpoints for long tasks: each user turn, assistant reply and completed
+  tool call is journaled under the session, and an interrupted run can resume from the
+  next pending step with `byt --continue` / `byt --resume <id>` (without a prompt) or
+  with the Web UI Resume run button. Completed read-only tools may be replayed; tools
+  with possible side effects are never re-executed once their call was started, and the
+  model is explicitly told the outcome is unknown.
+- Web UI live message actions: Edit and Regenerate now appear as soon as a run finishes
+  and reuse the newly seeded session without a page refresh; Stop cancels the active
+  run; a model picker shows context window, per-million-token pricing and the model the
+  next run will use.
+- Evaluation runner `--repeat` aggregation (success rate over all attempts, mean tokens
+  and time with standard deviation, plus per-run totals) and five harder tasks covering
+  multi-turn requirement correction, security prompt-injection triage, secret redaction
+  and an interactive terminal inventory workflow.
+
+### Changed
+- Re-ran the full model baseline three times per task with `deepseek-v4.1-flash` via
+  OpenCode Go (136/138 raw attempts; 137/138 after fixing two brittle verifier checks in
+  the new pricing task, whose rerun passed 3/3); results and variance are documented in
+  `evals/README.md`.
+
 ## [0.89.3] - 2026-12-28
 
 ### Fixed

@@ -15,7 +15,7 @@ server, and an embeddable TypeScript library.
 - **Safe by default**: permission modes, a workspace jail, an OS sandbox and a command denylist.
 - **Local-first**: sessions, memory, skills and checkpoints live on your machine.
 - **Model-agnostic**: any OpenAI-compatible endpoint, plus a native Anthropic adapter.
-- **Self-testing**: 41 evaluation tasks and 343 unit/integration tests.
+- **Self-testing**: 46 evaluation tasks and 360 unit/integration tests.
 
 ## Requirements
 
@@ -43,6 +43,15 @@ byt "fix the failing test and rerun it"
 Run without a prompt in a terminal to start an interactive chat, or `byt --tui`
 for the full-screen interface. Inside chat or TUI, `/model` shows the current model and
 `/model <name>` switches it for subsequent turns.
+
+If a run is interrupted (Ctrl+C, Stop in the Web UI, or a lost client), the next pending
+step and completed tool calls stay saved in the session. `byt --continue` (or
+`byt --resume <id>`) without a prompt resumes the interrupted run without adding a new
+user turn: read-only tools may be re-run, while tools that can cause side effects are
+never replayed after their call was started—the model receives "interrupted, outcome
+unknown" for them instead. With a prompt, `--continue` / `--resume` keeps the existing
+behavior of continuing the session as a new turn. The Web UI shows a Resume run button
+for interrupted sessions.
 
 Reference files inline with `@path` (one-shot, chat, TUI and the web UI; in the TUI type
 `@` and press Tab to complete from the workspace, or press `Ctrl+P` for a filterable
@@ -230,7 +239,7 @@ for await (const event of harness.stream("explain this repo")) {
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test          # 343 tests
+pnpm test          # 360 tests
 pnpm build
 pnpm pack:smoke    # package, install in a temp dir, verify bin/import/MCP
 pnpm test:web      # headless Chrome CDP regression (requires Chrome/Chromium)
@@ -238,9 +247,15 @@ pnpm test:tui      # deterministic TUI pty regression
 ```
 
 Evaluation tasks live in `evals/tasks`; `byt eval --list` shows them and
-`byt eval -j 3` runs them in parallel. The latest full regression (2026-12-28,
-`deepseek-v4.1-flash` via OpenCode Go, `-j 3`) passed **41/41** tasks:
-2,404,916 tokens in 206.7s.
+`byt eval -j 3` runs them in parallel. The latest full regression (2026-12-31,
+`deepseek-v4.1-flash` via OpenCode Go, `-j 3`, `--repeat 3`) ran 46 tasks × 3 =
+138 attempts: **136/138 passed (98.55%)**, averaging 64,836 ± 35,060 tokens and
+17.1 ± 12.3s per attempt (8,947,389 tokens total; 803.4s across the three runs).
+One miss was traced to two verifier false negatives on the pricing task (a line-wrapped
+README and a test file using equivalent basis-point literals instead of the exact
+number `1250`); after fixing the verifier that task reran **3/3**, leaving
+`long-context-billing-addendum` at 2/3 as the only genuine miss—**137/138 (99.28%)**
+on the corrected suite.
 
 ## Security
 

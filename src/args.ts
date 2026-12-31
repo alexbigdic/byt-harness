@@ -45,8 +45,8 @@ Options:
       --max-total-tokens <n> Stop before a new turn after this cumulative token budget
       --context-window <n> Context window in tokens (default: 128000)
       --trace <file>       Append a JSONL trace of the run
-      --continue           Resume the latest session for this workspace
-      --resume <id>        Resume a specific session
+      --continue           Resume the latest interrupted run (continue with a prompt)
+      --resume <id>        Resume an interrupted run (continue a session with a prompt)
       --no-session         Do not persist this run
       --replay <file>      Replay a JSONL trace without calling a model
       --json               Machine-readable JSON result (implies print mode)

@@ -3,6 +3,13 @@ const $ = (id) => document.getElementById(id);
 let session = new URLSearchParams(location.search).get('session') || null, controller = null, tokens = {in:0,out:0,cost:0};
 let modelOverride = sessionStorage.getItem('byt_model') || '';
 let defaultModel = '';
+let modelCatalog = [];
+let modelPricing = {};
+let modelInfo = {contextWindow: 0, maxTurns: 0, toolCount: 0};
+let resumable = null;
+let runCompleted = false;
+let runReceivedMeta = false;
+let runError = '';
 let token = sessionStorage.getItem('byt_token') || '';
 const out = $('output');
 const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -207,12 +214,23 @@ function appendMessageActions(actions) {
   for (const action of actions) {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'msg-btn';
+    button.dataset.needsIdle = '1';
     button.textContent = action.label; button.title = action.title || action.label;
     button.disabled = Boolean(controller);
     button.onclick = () => { if (!controller) action.onClick(); };
     row.appendChild(button);
   }
   out.appendChild(row);
+}
+function updateActionButtons() {
+  document.querySelectorAll('.msg-actions .msg-btn').forEach((button) => {
+    button.disabled = Boolean(controller);
+  });
+}
+function setBusy(busy) {
+  $('send').disabled = Boolean(busy);
+  $('stop').disabled = !busy;
+  updateActionButtons();
 }
 function clearEdit() {
   editing = null;
@@ -376,7 +394,69 @@ function setTokens() {
     ? '· ' + tokens.in + ' in / ' + tokens.out + ' out' + (cost ? ' · ' + cost : '')
     : '';
 }
-function showModel(name) { $('model').textContent = name + (modelOverride && modelOverride !== name ? ' (override)' : ''); }
+function priceForClient(name) {
+  if (modelPricing[name]) return modelPricing[name];
+  let best = null;
+  for (const key of Object.keys(modelPricing)) {
+    if (name.startsWith(key) && (!best || key.length > best.length)) best = key;
+  }
+  return best ? modelPricing[best] : null;
+}
+function priceLabel(price) {
+  return price ? '$' + price.input + '/$' + price.output + ' per 1M' : 'price n/a';
+}
+function formatContext(n) {
+  return n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
+}
+function setupModelSelect() {
+  const select = $('model');
+  if (!select || select.tagName !== 'SELECT') return;
+  select.textContent = '';
+  const add = (value, label) => {
+    const option = document.createElement('option');
+    option.value = value; option.textContent = label;
+    select.appendChild(option);
+  };
+  add('', 'Default · ' + defaultModel + ' · ' + priceLabel(priceForClient(defaultModel)));
+  const seen = new Set();
+  for (const model of modelCatalog) {
+    if (!model || seen.has(model) || model === defaultModel) continue;
+    seen.add(model);
+    add(model, model + ' · ' + priceLabel(priceForClient(model)));
+  }
+  if (modelOverride && modelOverride !== defaultModel && !seen.has(modelOverride)) {
+    add(modelOverride, modelOverride + ' · ' + priceLabel(priceForClient(modelOverride)));
+  }
+  select.value = modelOverride || '';
+  select.onchange = () => {
+    modelOverride = select.value;
+    if (modelOverride) sessionStorage.setItem('byt_model', modelOverride);
+    else sessionStorage.removeItem('byt_model');
+    showModel(modelOverride || defaultModel);
+    setStatus(modelOverride ? 'next run uses ' + modelOverride : 'next run uses server default');
+  };
+}
+function showModel(name) {
+  const select = $('model');
+  if (select && select.tagName === 'SELECT') {
+    if (select.value !== (modelOverride || '')) {
+      if (modelOverride && !Array.from(select.options).some((option) => option.value === modelOverride)) {
+        const option = document.createElement('option');
+        option.value = modelOverride;
+        option.textContent = modelOverride + ' · ' + priceLabel(priceForClient(modelOverride));
+        select.appendChild(option);
+      }
+      select.value = modelOverride || '';
+    }
+  }
+  const active = name || modelOverride || defaultModel;
+  const bits = [];
+  if (modelInfo.contextWindow) bits.push(formatContext(modelInfo.contextWindow) + ' ctx');
+  if (modelInfo.maxTurns) bits.push(modelInfo.maxTurns + ' turns');
+  if (modelInfo.toolCount) bits.push(modelInfo.toolCount + ' tools');
+  bits.push(priceLabel(priceForClient(active)));
+  $('model-meta').textContent = '· ' + bits.join(' · ');
+}
 function resetTokens() { tokens = {in:0,out:0,cost:0}; setTokens(); }
 function shortTitle(t) { t = String(t || 'untitled'); return t.length > 42 ? t.slice(0, 41) + '…' : t; }
 function when(ts) { if (!ts) return ''; const d = new Date(ts); if (isNaN(d)) return ''; const diff = Date.now() - d.getTime(); if (diff < 60000) return 'now'; if (diff < 3600000) return Math.floor(diff/60000) + 'm'; if (diff < 86400000) return Math.floor(diff/3600000) + 'h'; return Math.floor(diff/86400000) + 'd'; }
@@ -389,6 +469,14 @@ function rememberSession(id) {
 async function health() {
   const r = await apiFetch('/api/health'); const h = await r.json();
   defaultModel = h.model;
+  modelCatalog = Array.isArray(h.models) ? h.models : [];
+  modelPricing = h.pricing && typeof h.pricing === 'object' ? h.pricing : {};
+  modelInfo = {
+    contextWindow: Number(h.contextWindow) || 0,
+    maxTurns: Number(h.maxTurns) || 0,
+    toolCount: Number(h.toolCount) || 0,
+  };
+  setupModelSelect();
   showModel(modelOverride || h.model);
   $('mode').textContent = h.mode + (h.sessions ? ' · sessions' : ' · no sessions');
 }
@@ -639,6 +727,7 @@ async function deleteSession(s) {
   if (!r.ok && r.status !== 204) { setStatus('delete failed: HTTP ' + r.status); return; }
   if (s.id === session) {
     session = null;
+    clearResumable();
     try { history.replaceState(null, '', location.pathname); } catch {}
     $('session-label').textContent = '· new session';
     finishAssistant(); out.textContent = '';
@@ -646,12 +735,13 @@ async function deleteSession(s) {
   setStatus('deleted ' + shortId(s.id));
   await sessions();
 }
-async function openSession(id) {
+async function openSession(id, keepTokens = false) {
   clearEdit();
+  showResume(null);
   rememberSession(id);
   finishAssistant();
   out.textContent = '';
-  resetTokens();
+  if (!keepTokens) resetTokens();
   setStatus('loading session…');
   try {
     const r = await apiFetch('/api/sessions/' + encodeURIComponent(id));
@@ -697,14 +787,79 @@ async function openSession(id) {
         line((m.name ? '✓ ' + m.name : '✓ tool') + ': ' + String(m.content).slice(0, 1000) + '\n\n');
       }
     }
-    setStatus('session ' + id);
+    resumable = data.run || null;
+    showResume(resumable);
+    setStatus(resumable ? 'interrupted run · resume available' : 'session ' + id);
     sessions();
   } catch (e) { setStatus(String(e)); }
+}
+function showResume(run) {
+  resumable = run || null;
+  const banner = $('resume-banner');
+  if (!banner) return;
+  if (!resumable) {
+    banner.classList.add('hidden');
+    $('resume-label').textContent = '';
+    return;
+  }
+  const calls = resumable.calls || {};
+  const total = Number(calls.total) || 0;
+  const completed = Number(calls.completed) || 0;
+  const inFlight = Number(calls.inFlight) || 0;
+  const pending = Number(calls.pending) || 0;
+  const parts = [total === 0 ? 'no tool calls' : total + ' tool call' + (total === 1 ? '' : 's')];
+  if (completed) parts.push(completed + ' completed');
+  if (inFlight) parts.push(inFlight + ' in flight');
+  if (pending) parts.push(pending + ' pending');
+  let text = 'Interrupted run · ' + parts.join(', ');
+  const promptText = String(resumable.prompt || '');
+  if (promptText) text += ' · prompt: ' + (promptText.length > 100 ? promptText.slice(0, 100) + '…' : promptText);
+  if (resumable.error) text += ' · ' + String(resumable.error);
+  $('resume-label').textContent = text;
+  $('resume-run').disabled = Boolean(controller);
+  banner.classList.remove('hidden');
+}
+function clearResumable() {
+  showResume(null);
+}
+async function resumeRun() {
+  if (controller) return;
+  const target = session;
+  if (!target || !resumable) return;
+  clearEdit();
+  showResume(null);
+  setStatus('resuming interrupted run…');
+  runCompleted = false;
+  runReceivedMeta = false;
+  controller = new AbortController();
+  setBusy(true);
+  let finalStatus = '';
+  try {
+    const r = await apiFetch('/api/sessions/' + encodeURIComponent(target) + '/resume', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      signal: controller.signal,
+      body: JSON.stringify({...(modelOverride ? {model: modelOverride} : {})}),
+    });
+    if (!r.ok) { finalStatus = 'resume failed: HTTP ' + r.status; return; }
+    await readSSE(r);
+  } catch (e) {
+    finalStatus = e.name === 'AbortError' ? 'stopped by you' : String(e);
+  } finally {
+    controller = null;
+    setBusy(false);
+    const status = runCompleted ? 'done' : (finalStatus || 'run ended');
+    if (runReceivedMeta) {
+      if (!runCompleted) await new Promise((resolve) => setTimeout(resolve, 150));
+      await openSession(target, true); setStatus(status);
+    }
+    else setStatus(status);
+  }
 }
 async function createSession() {
   const r = await apiFetch('/api/sessions', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'web session'})});
   if (!r.ok) { setStatus('cannot create session'); return; }
-  clearSearch(); clearEdit();
+  clearSearch(); clearEdit(); clearResumable();
   const meta = await r.json(); rememberSession(meta.id); out.textContent = ''; resetTokens(); setStatus('session ' + session); sessions();
 }
 function showApproval(value) {
@@ -755,9 +910,25 @@ function handleChunk(chunk) {
   else if (event === 'usage') { tokens.in += value.usage?.promptTokens || 0; tokens.out += value.usage?.completionTokens || 0; tokens.cost += value.cost || 0; setTokens(); }
   else if (event === 'approval') showApproval(value);
   else if (event === 'context_compact') line('\n[context compacted ' + value.beforeTokens + ' → ' + value.afterTokens + ' tokens]\n');
-  else if (event === 'meta') { if (value.session) rememberSession(value.session); if (value.model) showModel(value.model); sessions(); }
-  else if (event === 'error') line('\nError: ' + (value.message || 'unknown') + '\n');
-  else if (event === 'done') { line('\n'); setStatus('done'); sessions(); }
+  else if (event === 'meta') { runReceivedMeta = true; clearResumable(); if (value.session) rememberSession(value.session); if (value.model) showModel(value.model); sessions(); }
+  else if (event === 'error') { runError = value.message || 'unknown'; line('\nError: ' + runError + '\n'); }
+  else if (event === 'done') { runCompleted = true; line('\n'); setStatus('done'); sessions(); }
+}
+async function readSSE(r) {
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, {stream: true});
+    let i;
+    while ((i = buffer.indexOf('\n\n')) >= 0) {
+      handleChunk(buffer.slice(0, i));
+      buffer = buffer.slice(i + 2);
+    }
+  }
+  if (buffer.trim()) handleChunk(buffer);
 }
 async function send() {
   const prompt = $('prompt').value.trim(); if (!prompt || controller) return;
@@ -775,22 +946,32 @@ async function send() {
   const images = pendingImages.map((image) => image.dataUrl);
   $('prompt').value = '';
   hideSuggestions();
+  clearResumable();
   line((out.textContent ? '\n\n' : '') + 'You:' + (images.length ? ' [' + images.length + ' image(s)]' : '') + '\n' + prompt + '\n\n');
   pendingImages = []; renderPreviews();
   if (!activeId) resetTokens();
-  setStatus(activeId ? 'continuing ' + shortId(activeId) : 'new session…'); $('send').disabled = true; $('stop').disabled = false;
+  setStatus(activeId ? 'continuing ' + shortId(activeId) : 'new session…');
+  runCompleted = false; runReceivedMeta = false; runError = '';
   controller = new AbortController();
+  setBusy(true);
+  let finalStatus = '';
   try {
     const r = await apiFetch('/api/run', {method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({prompt,sessionId:activeId,...(images.length?{images}:{}),...(modelOverride?{model:modelOverride}:{})})});
-    if (!r.ok) { setStatus('HTTP ' + r.status + ': ' + await r.text()); return; }
-    const reader = r.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
-    while (true) {
-      const {done,value} = await reader.read(); if (done) break;
-      buffer += decoder.decode(value,{stream:true});
-      let i; while ((i = buffer.indexOf('\n\n')) >= 0) { handleChunk(buffer.slice(0,i)); buffer = buffer.slice(i+2); }
-    }
-  } catch (e) { if (e.name !== 'AbortError') setStatus(String(e)); else setStatus('stopped by you'); }
-  finally { controller = null; $('send').disabled = false; $('stop').disabled = true; }
+    if (!r.ok) { finalStatus = 'HTTP ' + r.status + ': ' + await r.text(); return; }
+    await readSSE(r);
+  } catch (e) {
+    finalStatus = e.name === 'AbortError' ? 'stopped by you' : String(e);
+  } finally {
+    controller = null;
+    finishAssistant();
+    setBusy(false);
+    const status = runCompleted ? 'done' : (runError ? 'error: ' + runError : (finalStatus || 'run ended'));
+    if (runReceivedMeta && session) {
+      if (!runCompleted) await new Promise((resolve) => setTimeout(resolve, 150));
+      await openSession(session, true);
+      setStatus(status);
+    } else if (finalStatus || runError) setStatus(status);
+  }
 }
 $('send').onclick = send;
 $('edit-cancel').onclick = cancelEdit;
@@ -828,14 +1009,7 @@ $('prompt').addEventListener('keyup', (e) => {
 });
 $('prompt').addEventListener('blur', () => { setTimeout(hideSuggestions, 120); });
 $('menu').onclick = () => document.querySelector('aside').classList.toggle('open');
-$('model').onclick = () => {
-  const entered = prompt('Model name (empty = server default ' + defaultModel + ')', modelOverride);
-  if (entered === null) return;
-  modelOverride = entered.trim();
-  if (modelOverride) sessionStorage.setItem('byt_model', modelOverride);
-  else sessionStorage.removeItem('byt_model');
-  showModel(modelOverride || defaultModel);
-};
+$('resume-run').onclick = () => { void resumeRun(); };
 $('export').onclick = () => {
   if (!session) { setStatus('no session to export'); return; }
   const url = '/api/sessions/' + encodeURIComponent(session) + '/export';
@@ -880,4 +1054,3 @@ async function boot() {
   if (target) await openSession(target);
 }
 boot();
-

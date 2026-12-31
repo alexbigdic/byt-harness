@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ScriptedProvider } from "../test-helpers.js";
-import { discoverEvalTasks, runEvalSuite } from "./runner.js";
+import { aggregateEvalReports, discoverEvalTasks, runEvalSuite, type EvalReport } from "./runner.js";
 
 test("discovers tasks and reports pass/fail with tokens", async () => {
   const root = await mkdtemp(join(tmpdir(), "byt-evals-"));
@@ -85,4 +85,125 @@ test("concurrent runs keep results in task order", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("follow-up prompts share workspace and continue the same conversation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "byt-evals-followup-"));
+  try {
+    const dir = join(root, "staged");
+    await mkdir(dir);
+    await writeFile(join(dir, "task.md"), "first stage\n");
+    await writeFile(join(dir, "followup-1.md"), "second stage\n");
+    await writeFile(join(dir, "followup-2.md"), "third stage\n");
+    await writeFile(join(dir, "verify.sh"), "test -f staged-ok\n");
+    const tasks = await discoverEvalTasks(root);
+    assert.deepEqual(tasks[0]?.followups, ["second stage", "third stage"]);
+    const provider = new ScriptedProvider([
+      [
+        { type: "text_delta", text: "one" },
+        { type: "usage", usage: { promptTokens: 2, completionTokens: 1, totalTokens: 3 } },
+        { type: "finish", reason: "stop" },
+      ],
+      [
+        { type: "text_delta", text: "two" },
+        { type: "usage", usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 } },
+        { type: "finish", reason: "stop" },
+      ],
+      [
+        { type: "text_delta", text: "three" },
+        { type: "usage", usage: { promptTokens: 6, completionTokens: 3, totalTokens: 9 } },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const report = await runEvalSuite(tasks, { provider, model: "test-model", maxTurns: 2 });
+    assert.equal(report.total, 1);
+    assert.equal(report.tasks[0]?.passed, false);
+    assert.equal(report.tasks[0]?.text, "one\n\ntwo\n\nthree");
+    assert.equal(report.tasks[0]?.turns, 3);
+    assert.equal(report.tasks[0]?.usage.totalTokens, 18);
+    assert.deepEqual(
+      provider.requests.map((request) =>
+        request.messages.map((message) =>
+          message.role === "system" ? "system:System" : `${message.role}:${message.content}`,
+        ),
+      ),
+      [
+        ["system:System", "user:first stage"],
+        ["system:System", "user:first stage", "assistant:one", "user:second stage"],
+        [
+          "system:System",
+          "user:first stage",
+          "assistant:one",
+          "user:second stage",
+          "assistant:two",
+          "user:third stage",
+        ],
+      ],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("aggregate reports expose pass rate and token/duration spread", () => {
+  const makeTask = (
+    name: string,
+    passed: boolean,
+    tokens: number,
+    durationMs: number,
+  ): EvalReport["tasks"][number] => ({
+    name,
+    passed,
+    turns: 2,
+    usage: { promptTokens: tokens - 1, completionTokens: 1, totalTokens: tokens },
+    durationMs,
+    text: "",
+    verifyOutput: "",
+  });
+  const reports: EvalReport[] = [
+    {
+      passed: 1,
+      total: 2,
+      promptTokens: 28,
+      completionTokens: 2,
+      totalTokens: 30,
+      durationMs: 300,
+      tasks: [makeTask("a-task", true, 10, 100), makeTask("b-task", true, 20, 200)],
+    },
+    {
+      passed: 1,
+      total: 2,
+      promptTokens: 68,
+      completionTokens: 2,
+      totalTokens: 70,
+      durationMs: 700,
+      tasks: [makeTask("a-task", false, 30, 300), makeTask("b-task", true, 40, 400)],
+    },
+  ];
+  const aggregate = aggregateEvalReports(reports);
+  assert.equal(aggregate.passed, 3);
+  assert.equal(aggregate.total, 4);
+  assert.equal(aggregate.passRate, 0.75);
+  assert.equal(aggregate.avgTokens, 25);
+  assert.equal(aggregate.stdDevTokens, 11);
+  assert.equal(aggregate.avgDurationMs, 250);
+  assert.equal(aggregate.stdDevDurationMs, 112);
+  assert.deepEqual(aggregate.tasks[0], {
+    name: "a-task",
+    runs: 2,
+    passes: 1,
+    passRate: 0.5,
+    avgTurns: 2,
+    avgTokens: 20,
+    avgDurationMs: 200,
+    minTokens: 10,
+    maxTokens: 30,
+    stdDevTokens: 10,
+    minDurationMs: 100,
+    maxDurationMs: 300,
+    stdDevDurationMs: 100,
+  });
+  assert.equal(aggregate.tasks[1]?.passRate, 1);
+  assert.equal(aggregate.tasks[1]?.stdDevTokens, 10);
+  assert.equal(aggregate.tasks[1]?.stdDevDurationMs, 100);
 });

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { runAgent } from "./agent/loop.js";
+import { runAgent, type AgentEvent } from "./agent/loop.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { roleInstruction } from "./agent/roles.js";
 import { chatMain } from "./chat.js";
@@ -25,6 +25,7 @@ import type { ChatMessage, Usage } from "./providers/types.js";
 import { repairHistory } from "./session/history.js";
 import { replayTrace } from "./session/replay.js";
 import { SessionNotFoundError, SessionStore } from "./session/store.js";
+import type { RunState } from "./session/run-state.js";
 import { JsonlTrace } from "./trace.js";
 import { resolveMcpServers } from "./mcp/config.js";
 import { McpManager } from "./mcp/manager.js";
@@ -105,14 +106,22 @@ async function main(argv: string[]): Promise<number> {
 
   const stdinIsTTY = process.stdin.isTTY === true;
   const tuiMode = parsed.tui;
+  let prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
+  const resumeOnly =
+    !tuiMode &&
+    (parsed.resume !== undefined || parsed.continueSession) &&
+    (prompt === undefined || prompt.trim() === "");
   const chatMode =
-    parsed.prompt === undefined && stdinIsTTY && !parsed.print && !parsed.json && !tuiMode;
+    parsed.prompt === undefined && stdinIsTTY && !parsed.print && !parsed.json && !tuiMode && !resumeOnly;
   if (tuiMode && (!stdinIsTTY || process.stdout.isTTY !== true)) {
     process.stderr.write("byt: --tui requires a TTY.\n");
     return 2;
   }
-  let prompt = parsed.prompt ?? (stdinIsTTY ? undefined : await readStdin());
-  if (!chatMode && !tuiMode && (prompt === undefined || prompt.trim() === "")) {
+  if (resumeOnly && parsed.images.length > 0) {
+    process.stderr.write("byt: --resume without a prompt cannot attach new images.\n");
+    return 2;
+  }
+  if (!chatMode && !tuiMode && !resumeOnly && (prompt === undefined || prompt.trim() === "")) {
     process.stderr.write("byt: no prompt given.\nTry 'byt \"say hi\"' or 'byt --help'.\n");
     return 2;
   }
@@ -165,6 +174,7 @@ async function main(argv: string[]): Promise<number> {
   let sessionId: string | undefined;
   let history: ChatMessage[] = [];
   let resumed = false;
+  let pendingResume: RunState | null = null;
   if (sessionStore) {
     try {
       if (parsed.resume !== undefined || parsed.continueSession) {
@@ -179,6 +189,15 @@ async function main(argv: string[]): Promise<number> {
         history = repairHistory(loaded.messages.filter((message) => message.role !== "system"));
         sessionId = meta.id;
         resumed = true;
+        if (resumeOnly) {
+          pendingResume = await sessionStore.loadResumableRun(meta.id);
+          if (!pendingResume) {
+            process.stderr.write(
+              `byt: session ${meta.id} has no interrupted run to resume; pass a prompt to continue it.\n`,
+            );
+            return 2;
+          }
+        }
         if (loaded.skippedLines > 0) {
           process.stderr.write(`byt: skipped ${loaded.skippedLines} invalid transcript line(s)\n`);
         }
@@ -295,14 +314,14 @@ async function main(argv: string[]): Promise<number> {
   const trace = tracePath === undefined ? undefined : new JsonlTrace(tracePath);
   trace?.write({
     type: "run_start",
-    model: config.model,
+    model: pendingResume?.model ?? config.model,
     base_url: config.baseUrl,
     workspace: workspace.root,
     mode,
     prompt: prompt ?? "",
     session: sessionId,
   });
-  if (interactive && !tuiMode && sessionId) {
+  if (sessionId && (resumeOnly || (interactive && !tuiMode))) {
     process.stderr.write(`session ${sessionId}${resumed ? " (resumed)" : ""}\n`);
   }
   const removeSigint = tuiMode ? (): void => {} : installSigint(controller, interactive);
@@ -444,40 +463,74 @@ async function main(argv: string[]): Promise<number> {
     writeJsonl({
       type: "start",
       session: sessionId ?? null,
-      model: config.model,
+      model: pendingResume?.model ?? config.model,
       workspace: workspace.root,
     });
   }
+  const effectiveModel = pendingResume?.model ?? config.model;
+  const singleHarness = activeSession
+    ? new Harness({
+        provider,
+        model: config.model,
+        workspace,
+        registry,
+        permission: gate,
+        systemPrompt,
+        sessionStore: sessionStore ?? null,
+        lspServers,
+        hooks,
+        contextWindow: parsed.contextWindow ?? config.contextWindow,
+        maxTurns: parsed.maxTurns,
+        maxTokens: config.maxTokens,
+        maxTotalTokens: parsed.maxTotalTokens ?? config.maxTotalTokens,
+        temperature: config.temperature,
+        trace,
+        artifactDir,
+        memory,
+        checkpoints,
+      })
+    : undefined;
   try {
-    for await (const event of runAgent({
-      provider,
-      model: config.model,
-      systemPrompt,
-      userMessage: prompt ?? "",
-      userImages,
-      registry,
-      gate,
-      workspace,
-      maxTurns: parsed.maxTurns,
-      maxTokens: config.maxTokens,
-      maxTotalTokens: parsed.maxTotalTokens ?? config.maxTotalTokens,
-      temperature: config.temperature,
-      signal: controller.signal,
-      trace,
-      history,
-      artifactDir,
-      lspServers,
-      hooks,
-      contextWindow: parsed.contextWindow ?? config.contextWindow,
-      memory,
-      checkpoints,
-      onMessage: activeSession
-        ? async (message) => {
-            await activeSession.store.append(activeSession.id, message);
-          }
-        : undefined,
-      runSubagent,
-    })) {
+    const events: AsyncGenerator<AgentEvent, void, void> =
+      singleHarness && sessionId
+        ? resumeOnly
+          ? singleHarness.resume(sessionId, {
+              signal: controller.signal,
+              maxTurns: parsed.maxTurns,
+              maxTotalTokens: parsed.maxTotalTokens ?? config.maxTotalTokens,
+            })
+          : singleHarness.stream(prompt ?? "", {
+              sessionId,
+              signal: controller.signal,
+              ...(userImages ? { images: userImages } : {}),
+              maxTurns: parsed.maxTurns,
+              maxTotalTokens: parsed.maxTotalTokens ?? config.maxTotalTokens,
+            })
+        : runAgent({
+            provider,
+            model: config.model,
+            systemPrompt,
+            userMessage: prompt ?? "",
+            userImages,
+            registry,
+            gate,
+            workspace,
+            maxTurns: parsed.maxTurns,
+            maxTokens: config.maxTokens,
+            maxTotalTokens: parsed.maxTotalTokens ?? config.maxTotalTokens,
+            temperature: config.temperature,
+            signal: controller.signal,
+            trace,
+            history,
+            artifactDir,
+            lspServers,
+            hooks,
+            contextWindow: parsed.contextWindow ?? config.contextWindow,
+            memory,
+            checkpoints,
+            runSubagent,
+          });
+    for await (const event of events) {
       if (jsonlMode) {
         if (event.type === "error") {
           writeJsonl({ type: "error", message: event.error.message, name: event.error.name });
@@ -569,7 +622,7 @@ async function main(argv: string[]): Promise<number> {
         session: sessionId ?? null,
         turns: jsonTurns,
         usage: jsonUsage,
-        cost: costOf(jsonUsage, config.model, config.pricing) ?? null,
+        cost: costOf(jsonUsage, effectiveModel, config.pricing) ?? null,
         error: jsonError,
       });
     } else if (jsonMode) {
@@ -580,7 +633,7 @@ async function main(argv: string[]): Promise<number> {
           session: sessionId ?? null,
           turns: jsonTurns,
           usage: jsonUsage,
-          cost: costOf(jsonUsage, config.model, config.pricing) ?? null,
+          cost: costOf(jsonUsage, effectiveModel, config.pricing) ?? null,
           error: jsonError,
         })}\n`,
       );
@@ -588,7 +641,7 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write("\n");
     }
   }
-  if (code === 0 && autoLearn.enabled && !chatMode && !tuiMode) {
+  if (code === 0 && autoLearn.enabled && !chatMode && !tuiMode && !resumeOnly) {
     try {
       const outcome = await autoLearnSkills({
         workspace: workspace.root,

@@ -55,7 +55,7 @@ function startMockModel(root) {
       const users = messages.filter((m) => m.role === "user");
       const prompt = String(users[users.length - 1]?.content || "");
       const hasTool = messages.some((m) => m.role === "tool");
-      requests.push({ prompt, hasTool });
+      requests.push({ prompt, hasTool, model: String(parsed.model || "") });
       const sse = (payloads) => {
         res.writeHead(200, {
           "content-type": "text/event-stream",
@@ -70,6 +70,26 @@ function startMockModel(root) {
         completion_tokens: completionTokens,
         total_tokens: promptTokens + completionTokens,
       });
+      if (prompt.includes("Slow answer")) {
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { role: "assistant", content: "Working" } }] })}\n\n`);
+        const timer = setTimeout(() => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: " on the slow answer." } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage: usage(12, 4) })}\n\n`,
+          );
+          res.end("data: [DONE]\n\n");
+        }, 900);
+        res.on("close", () => clearTimeout(timer));
+        return;
+      }
       if (prompt.includes("Please update demo.ts")) {
         if (hasTool) {
           sse([
@@ -219,6 +239,10 @@ async function run() {
         ...process.env,
         BYT_CONFIG_PATH: join(root, "home", "config.json"),
         BYT_SESSIONS_DIR: join(root, "sessions"),
+        BYT_PRICING: JSON.stringify({
+          "mock-model": { input: 1, output: 2 },
+          "alt-model": { input: 0.5, output: 1 },
+        }),
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -232,6 +256,8 @@ async function run() {
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.ok, true);
     assert.equal(health.workspace, realWorkspace);
+    assert.deepEqual([...health.models].sort(), ["alt-model", "mock-model"]);
+    assert.deepEqual(health.pricing["mock-model"], { input: 1, output: 2 });
     chromeProcess = spawn(
       chrome,
       [
@@ -446,6 +472,21 @@ async function run() {
       ["user:Edited question", "assistant:Edited reply."],
     );
 
+    // Model selector shows pricing/capabilities and overrides the next run.
+    await waitFor(
+      "document.getElementById('model')?.tagName === 'SELECT' && document.querySelectorAll('#model option').length === 2 && document.getElementById('model-meta').textContent.includes('$1/$2 per 1M') && document.getElementById('model-meta').textContent.includes('ctx')",
+      "model selector",
+    );
+    await evaluate(`(() => {
+      const select = document.getElementById('model');
+      select.value = 'alt-model';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(
+      "document.getElementById('model').value === 'alt-model' && document.getElementById('model-meta').textContent.includes('$0.5/$1 per 1M') && document.getElementById('status').textContent === 'next run uses alt-model'",
+      "model override",
+    );
+
     // New session: tool approval diff, Allow, auto-title from first message.
     await evaluate("document.getElementById('new').click()");
     await waitFor(
@@ -480,6 +521,32 @@ async function run() {
     );
     const autoSession = sessions.find((s) => s.id === autoId);
     assert.equal(autoSession?.title, "Please update demo.ts");
+    await waitFor(
+      "document.getElementById('status')?.textContent === 'done' && [...document.querySelectorAll('#output .msg-btn')].some((b) => b.textContent.trim() === 'Regenerate' && !b.disabled) && [...document.querySelectorAll('#output .msg-btn')].some((b) => b.textContent.trim() === 'Edit' && !b.disabled)",
+      "live run message actions",
+    );
+
+    // Stop a streaming run, show the interrupt banner, then resume in place.
+    await setPrompt("Slow answer");
+    await evaluate("document.getElementById('send').click()");
+    await waitFor(
+      "document.getElementById('output').textContent.includes('Working') && document.getElementById('stop').disabled === false && document.getElementById('send').disabled === true",
+      "slow run started",
+    );
+    assert.equal(
+      await evaluate("[...document.querySelectorAll('#output .msg-btn')].every((b) => b.disabled)"),
+      true,
+    );
+    await evaluate("document.getElementById('stop').click()");
+    await waitFor(
+      "document.getElementById('status')?.textContent === 'stopped by you' && document.getElementById('stop').disabled === true && document.getElementById('send').disabled === false && !document.getElementById('resume-banner').classList.contains('hidden') && document.getElementById('resume-label').textContent.includes('Interrupted run')",
+      "stop and resume banner",
+    );
+    await evaluate("document.getElementById('resume-run').click()");
+    await waitFor(
+      "document.getElementById('status')?.textContent === 'done' && document.getElementById('output').textContent.includes('on the slow answer.') && document.getElementById('resume-banner').classList.contains('hidden') && [...document.querySelectorAll('#output .msg-btn')].some((b) => b.textContent.trim() === 'Regenerate' && !b.disabled)",
+      "resume from Web",
+    );
 
     // Session content search still works after the new branches.
     await evaluate(`(() => {
@@ -500,7 +567,18 @@ async function run() {
 
     assert.deepEqual(
       mock.requests.map((request) => request.prompt),
-      ["Original question", "Edited question", "Please update demo.ts", "Please update demo.ts"],
+      [
+        "Original question",
+        "Edited question",
+        "Please update demo.ts",
+        "Please update demo.ts",
+        "Slow answer",
+        "Slow answer",
+      ],
+    );
+    assert.deepEqual(
+      mock.requests.map((request) => request.model),
+      ["mock-model", "mock-model", "alt-model", "alt-model", "alt-model", "alt-model"],
     );
     console.log(
       JSON.stringify(
@@ -516,8 +594,11 @@ async function run() {
             "edit-cancel",
             "regenerate-branch",
             "edit-branch",
+            "model-select",
             "approval-diff-allow",
             "auto-title",
+            "live-message-actions",
+            "stop-and-resume",
             "session-search",
           ],
           sessions: sessions.length,

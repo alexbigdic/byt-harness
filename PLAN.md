@@ -618,3 +618,28 @@ PLAN.md
 - [x] M13.126 TUI pty 回归与 macOS CI —— 2026-12-28：新增 `pnpm test:tui`（真实 pty 驱动
   `/help`、`/model`、`/exit` 与 `Ctrl+P` 文件选择器过滤/插入），接入 Ubuntu 与新增的
   macOS Node 24 CI job（typecheck/test/test:tui/build/pack:smoke）。
+- [x] M13.127 运行检查点与断点续跑 —— 2026-12-31：新增 `src/session/run-state.ts`
+  （`RunState`/`AgentCallState`/`AgentCallJournal`，会话目录内原子写 `run.json`）与
+  `SessionStore` 的 run 读写/清理；`runAgent` 记录每批工具调用、按 `pending/started/
+  completed` 恢复，已开始或有副作用的工具不重放并回填「interrupted, outcome unknown」，
+  只读工具可重跑。`Harness.runManaged/stream/resume` 与 CLI/Web 接入；`--continue`/
+  `--resume` 无 prompt 时续跑，有 prompt 时保持续聊；Web 中断会话显示 Resume run。新增
+  run-state、恢复状态机、Harness、服务端与 CLI 测试，全量 360 个测试通过。
+- [x] M13.128 Web 实时消息操作与模型/成本展示 —— 2026-12-31：运行完成的当前消息立即
+  出现 Edit/Regenerate，不再要求刷新；运行中禁用发送、可 Stop；中断会话可 Resume run。
+  模型下拉展示各模型上下文窗口和每百万 token 价格，并标明下一次运行使用的模型。
+  `pnpm test:web` 扩展至 14 项（新增 `live-message-actions`、`stop-and-resume`、
+  `model-select`），TUI 6 项回归保持通过。
+- [x] M13.129 更难的评测任务与 repeat 波动汇总 —— 2026-12-31：新增 5 个任务
+  （`multi-turn-pricing-correction`、`multi-turn-duration-contract`、
+  `security-prompt-injection-triage`、`security-secret-redaction`、
+  `interactive-inventory-repl`，总数 46），评测 runner 支持 `followup-*.md` 多轮需求，
+  `--repeat` 输出 `runs` 与 `aggregate`（`passRate`、`avgTokens/stdDevTokens`、
+  `avgDurationMs/stdDevDurationMs` 与每任务 min/max）；修复 pricing 验收脚本对折行
+  README 与测试文件字面量 `1250` 的两次误判。
+- [x] M13.130 repeat 3 基线 —— 2026-12-31：用 OpenCode Go 的 `deepseek-v4.1-flash`
+  跑 46 任务 × 3 = 138 attempts（`-j 3`）：原始 **136/138（98.55%）**，三轮分别
+  45/46、46/46、45/46；每次平均 64,836 ± 35,060 tokens、17.1 ± 12.3s，三轮合计
+  8,947,389 tokens、803.4s。pricing 修正验收后单独复跑 3/3；唯一真实失败为
+  `long-context-billing-addendum`（2/3）。按修正后验收 **137/138（99.28%）**，
+  结果与波动写入 README、README.zh-CN 与 evals/README。

@@ -7,7 +7,7 @@ test("web UI embeds a syntactically valid script and loads session history", () 
   const match = WEB_UI.match(/<script>([\s\S]*)<\/script>/);
   assert.ok(match?.[1], "script block is present");
   assert.doesNotThrow(() => new Function(match[1]!));
-  assert.match(WEB_UI, /async function openSession\(id\)/);
+  assert.match(WEB_UI, /async function openSession\(id, keepTokens = false\)/);
   assert.match(WEB_UI, /\/api\/sessions\/' \+ encodeURIComponent\(id\)/);
   assert.match(WEB_UI, /sessionId:activeId/);
   assert.match(WEB_UI, /e\.key !== 'Enter'/);
@@ -181,7 +181,11 @@ test("web UI searches sessions and renders matching snippets", () => {
   assert.match(WEB_UI, /excerpt\.className = 'snippet'; excerpt\.textContent = String\(snippet\)/);
   assert.match(WEB_UI, /No matching sessions/);
   assert.match(WEB_UI, /function clearSearch\(\)/);
-  assert.match(WEB_UI, /clearSearch\(\); clearEdit\(\);\s+const meta = await r\.json\(\)/);
+  assert.match(WEB_UI, /clearSearch\(\); clearEdit\(\); clearResumable\(\);\s+const meta = await r\.json\(\)/);
+  assert.match(WEB_UI, /id="resume-run"[^>]*type="button">Resume run/);
+  assert.match(WEB_UI, /async function resumeRun\(\)/);
+  assert.match(WEB_UI, /resumable = data\.run \|\| null/);
+  assert.match(WEB_UI, /<select id="model"[^>]*aria-label="Model for new runs"/);
   assert.match(WEB_UI, /if \(seq !== searchSeq \|\| query !== searchQuery\) return \[\]/);
   assert.match(WEB_UI, /setTimeout\(\(\) => \{ searchTimer = null; void sessions\(\); \}, 180\)/);
   assert.match(WEB_UI, /addEventListener\('input', onSessionSearch\)/);

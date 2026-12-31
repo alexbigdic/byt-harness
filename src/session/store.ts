@@ -4,6 +4,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { tokenize } from "../memory/tokens.js";
 import type { ChatMessage } from "../providers/types.js";
+import {
+  clearRunStateFrom,
+  InvalidRunStateError,
+  loadRunStateFrom,
+  runStateMatchesMessages,
+  saveRunStateTo,
+  type RunState,
+} from "./run-state.js";
 
 export interface SessionMeta {
   id: string;
@@ -157,6 +165,41 @@ export class SessionStore {
       throw new Error(`invalid session metadata: ${id}`);
     }
     return parsed as SessionMeta;
+  }
+
+  /** The interrupted run checkpoint for a session, or null when none exists. */
+  async loadRunState(id: string): Promise<RunState | null> {
+    await this.loadMeta(id);
+    return loadRunStateFrom(this.dir(id));
+  }
+
+  /**
+   * The interrupted run for a session, but only when its checkpoint still
+   * matches the transcript. A corrupt or stale checkpoint is ignored.
+   */
+  async loadResumableRun(id: string): Promise<RunState | null> {
+    let state: RunState | null;
+    try {
+      state = await this.loadRunState(id);
+    } catch (error) {
+      if (error instanceof InvalidRunStateError) return null;
+      throw error;
+    }
+    if (!state) return null;
+    const loaded = await this.load(id);
+    const messages = loaded.messages.filter((message) => message.role !== "system");
+    return runStateMatchesMessages(state, messages) ? state : null;
+  }
+
+  /** Atomically persist an in-flight run so it can be resumed after a crash or abort. */
+  async saveRunState(id: string, state: RunState): Promise<void> {
+    if (state.sessionId !== id) throw new Error("run state session id does not match");
+    await saveRunStateTo(this.dir(id), state);
+  }
+
+  /** Remove an interrupted-run checkpoint (optionally only if it belongs to `runId`). */
+  async clearRunState(id: string, runId?: string): Promise<void> {
+    await clearRunStateFrom(this.dir(id), runId);
   }
 
   /**

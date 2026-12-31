@@ -7,13 +7,14 @@
 <style>/*__CSS__*/</style>
 </head>
 <body>
-<header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><span id="model">loading…</span><span id="mode"></span><span id="ver">web v__VERSION__</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
+<header><button id="menu" class="menu" title="Sessions">☰</button><b>byt</b><select id="model" aria-label="Model for new runs" title="Model used for new runs"></select><span id="model-meta"></span><span id="mode"></span><span id="ver">web v__VERSION__</span><button id="export" title="Download this session as Markdown">Export</button><span id="tokens"></span><span id="session-label"></span></header>
 <main>
 <aside><button id="new">New session</button><input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off" aria-label="Search sessions"><ul id="sessions"></ul>
 <div class="side-title" id="skills-title">Skills</div>
 <ul id="skills"></ul></aside>
 <section class="chat">
 <pre id="output"></pre>
+<div id="resume-banner" class="edit-banner hidden"><span id="resume-label"></span><button id="resume-run" type="button">Resume run</button></div>
 <div class="composer" id="composer">
 <div id="approval" class="approval hidden"></div>
 <div id="previews"></div>

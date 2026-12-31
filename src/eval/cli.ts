@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadConfig, requireApiKeyForRemote, type ConfigOverrides } from "../config.js";
 import { createProvider } from "../providers/index.js";
-import { discoverEvalTasks, runEvalSuite, type EvalReport } from "./runner.js";
+import { aggregateEvalReports, discoverEvalTasks, runEvalSuite, type EvalReport } from "./runner.js";
 
 const EVAL_HELP = `Usage: byt eval [options]
 
@@ -167,7 +167,7 @@ export async function evalMain(argv: string[]): Promise<number> {
       process.stdout.write(`${JSON.stringify({
         repeat,
         runs: reports,
-        aggregate: aggregateReports(reports),
+        aggregate: aggregateEvalReports(reports),
       })}\n`);
     }
   } else if (repeat === 1) {
@@ -201,58 +201,19 @@ function evalError(message: string): number {
   return 2;
 }
 
-interface AggregateTask {
-  name: string;
-  runs: number;
-  passes: number;
-  passRate: number;
-  avgTurns: number;
-  avgTokens: number;
-  avgDurationMs: number;
-}
-
-function aggregateReports(reports: EvalReport[]): {
-  passed: number;
-  total: number;
-  tasks: AggregateTask[];
-} {
-  const names = reports[0]?.tasks.map((task) => task.name) ?? [];
-  const tasks = names.map((name) => {
-    const attempts = reports.flatMap((report) => report.tasks.filter((task) => task.name === name));
-    const runs = attempts.length;
-    const passes = attempts.filter((task) => task.passed).length;
-    return {
-      name,
-      runs,
-      passes,
-      passRate: runs === 0 ? 0 : passes / runs,
-      avgTurns: average(attempts.map((task) => task.turns)),
-      avgTokens: average(attempts.map((task) => task.usage.totalTokens)),
-      avgDurationMs: average(attempts.map((task) => task.durationMs)),
-    };
-  });
-  return {
-    passed: reports.reduce((sum, report) => sum + report.passed, 0),
-    total: reports.reduce((sum, report) => sum + report.total, 0),
-    tasks,
-  };
-}
-
-function average(values: number[]): number {
-  if (values.length === 0) return 0;
-  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
-}
-
 function printRepeatReport(reports: EvalReport[]): void {
-  const aggregate = aggregateReports(reports);
+  const aggregate = aggregateEvalReports(reports);
   for (const task of aggregate.tasks) {
     process.stdout.write(
       `${task.passes}/${task.runs} ${task.name}  ` +
-        `avg ${task.avgTurns} turns  ${task.avgTokens} tokens  ${(task.avgDurationMs / 1000).toFixed(1)}s\n`,
+        `avg ${task.avgTurns} turns  ${task.avgTokens}±${task.stdDevTokens} tokens  ` +
+        `${(task.avgDurationMs / 1000).toFixed(1)}±${(task.stdDevDurationMs / 1000).toFixed(1)}s\n`,
     );
   }
   const percent = aggregate.total === 0 ? 0 : Math.round((aggregate.passed / aggregate.total) * 100);
   process.stdout.write(
-    `\n${aggregate.passed}/${aggregate.total} attempts passed (${percent}%) over ${reports.length} run(s)\n`,
+    `\n${aggregate.passed}/${aggregate.total} attempts passed (${percent}%) over ${reports.length} run(s)  ` +
+      `avg ${aggregate.avgTokens}±${aggregate.stdDevTokens} tokens, ` +
+      `${(aggregate.avgDurationMs / 1000).toFixed(1)}±${(aggregate.stdDevDurationMs / 1000).toFixed(1)}s per attempt\n`,
   );
 }
